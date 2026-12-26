@@ -8,7 +8,7 @@ import { packagePath } from '../src/libraries/spjoomla/application/package-path.
 const PROJECT=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 /** Offline copyable SharePoint package: no provisioning or page publication. */
-export async function stageGenericInstallation({version,output}={}) {
+export async function stageGenericInstallation({version,output,sharedSpmiddle}={}) {
   if(typeof output!=='string'||!output.startsWith('tmp/'))throw Error('New tmp output required');
   packagePath(output);
   const root=resolve(PROJECT,output);
@@ -18,15 +18,29 @@ export async function stageGenericInstallation({version,output}={}) {
   try{await lstat(root);throw Error('Existing output refused');}catch(e){if(e.code!=='ENOENT')throw e;}
   await mkdir(resolve(PROJECT,'tmp'),{recursive:true});
   const internal=await mkdtemp(resolve(PROJECT,'tmp/generic-installation-stage-'));
-  const staged=stageRelease({version,output:resolve(internal,'payload'),target:'all'});
+  const staged=stageRelease({version,output:resolve(internal,'payload'),target:'all',...(sharedSpmiddle?{sharedSpmiddle}:{})});
   const manifest=staged.manifest;
   const payloads=new Map(await Promise.all(manifest.files.map(async f=>[f.path,await readFile(resolve(staged.output,f.path))])));
-  const hostBytes=await readFile(resolve(PROJECT,'host-adapters/modern-script-editor/host.js'));
+  // Com o SPMIDDLE compartilhado, os imports literais do host apontam para a
+  // release irmã em SiteAssets/spmiddle/releases/<versão>/packages.
+  const sharedHostFiles=new Set();
+  const shareSpmiddle=(name,bytes,expected)=>{
+    if(!sharedSpmiddle)return bytes;
+    const base=`spmiddle/releases/${sharedSpmiddle.version}/packages/`;
+    let text=bytes.toString('utf8'),count=0;
+    text=text.replace(/\.\.\/libraries\/vendor\/spmiddle\/([^'"]+)/g,(_,path)=>{count++;sharedHostFiles.add(path);return `../../../../${base}${path}`;});
+    text=text.replace(/path: 'libraries\/vendor\/spmiddle\/([^']+)'/g,(_,path)=>`path: '../../../${base}${path}'`);
+    text=text.replace('(SPMIDDLE está vendorizado no ZIP)',`(o SPMIDDLE ${sharedSpmiddle.version} deve estar em SiteAssets/spmiddle/releases/${sharedSpmiddle.version})`);
+    text=text.replace('incluindo o SPMIDDLE vendorizado. Copie o ZIP genérico completo para a mesma pasta de release, incluindo libraries/vendor/spmiddle; não é necessária uma instalação separada em SiteAssets/spmiddle.',`incluindo o SPMIDDLE compartilhado. Copie o ZIP completo, que traz as pastas spmiddle e spjoomla, para SiteAssets, mantendo SiteAssets/spmiddle/releases/${sharedSpmiddle.version}.`);
+    if(count!==expected||/vendor\/spmiddle|vendorizado/.test(text))throw Error(`Host com imports do SPMIDDLE inesperados: ${name}`);
+    return Buffer.from(text,'utf8');
+  };
+  const hostBytes=shareSpmiddle('host.js',await readFile(resolve(PROJECT,'host-adapters/modern-script-editor/host.js')),7);
   if(hostBytes.toString('utf8').split('/* SPJOOMLA_CONFIG */ null').length!==2)throw Error('One generic host configuration marker required');
   const files=new Map([
     ['host/host.js',hostBytes],
     ['host/installation-context.js',await readFile(resolve(PROJECT,'host-adapters/modern-script-editor/installation-context.js'))],
-    ['host/installation-preflight.js',await readFile(resolve(PROJECT,'host-adapters/modern-script-editor/installation-preflight.js'))],
+    ['host/installation-preflight.js',shareSpmiddle('installation-preflight.js',await readFile(resolve(PROJECT,'host-adapters/modern-script-editor/installation-preflight.js')),3)],
     ['host/mse-layout.js',await readFile(resolve(PROJECT,'host-adapters/modern-script-editor/mse-layout.js'))],
     ['host/roots-window.js',await readFile(resolve(PROJECT,'host-adapters/modern-script-editor/roots-window.js'))],
     ['host/loader.js',await readFile(resolve(PROJECT,'host-adapters/modern-script-editor/loader.js'))],
@@ -51,6 +65,13 @@ export async function stageGenericInstallation({version,output}={}) {
   for(const[path,bytes]of files){if(!path.endsWith('.js'))continue;for(const match of bytes.toString('utf8').matchAll(/(?:from\s*|import\s*\(\s*)['"]([^'"]+)['"]/g)){
     const specifier=match[1];if(!specifier.startsWith('.'))throw Error('Nonlocal generic host import');
     const target=resolve(dirname(resolve(root,path)),specifier),relative=target.slice(root.length+1).replaceAll('\\','/');
+    const sharedBase=sharedSpmiddle?resolve(root,'../../../spmiddle/releases',sharedSpmiddle.version,'packages'):null;
+    if(sharedBase&&(target.startsWith(sharedBase+'/')||target.startsWith(sharedBase+'\\'))){
+      const shared=target.slice(sharedBase.length+1).replaceAll('\\','/');
+      if(!/^[^/]+\/src\/[^/]+\.js$/.test(shared)||!sharedHostFiles.has(shared)&&!manifest.externalDependencies.spmiddle.files.includes(`packages/${shared}`))throw Error('Generic host SPMIDDLE import not declared');
+      try{if(!(await lstat(resolve(PROJECT,'../SPMIDDLE/packages',shared))).isFile())throw Error('not a file');}catch{throw Error('Generic host SPMIDDLE import not found in SPMIDDLE packages');}
+      continue;
+    }
     if(!target.startsWith(root+'/')&&!target.startsWith(root+'\\')||!payloads.has(relative))throw Error('Generic host import not inventoried');
   }}
   // Stylesheets/editor bases are not module imports, but are equally required
@@ -60,7 +81,7 @@ export async function stageGenericInstallation({version,output}={}) {
     const path=target===root?'':target.slice(root.length+1).replaceAll('\\','/');
     if(target!==root&&!target.startsWith(root+'/')&&!target.startsWith(root+'\\')||path&&!payloads.has(path)&&![...payloads.keys()].some(file=>file.startsWith(path.replace(/\/$/,'')+'/')))throw Error('Generic host resource not inventoried');
   }
-  const finalManifest={...manifest,files:[...payloads].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([path,bytes])=>({path,bytes:bytes.length,sha256:sha(bytes)}))};
+  const finalManifest={...manifest,...(sharedSpmiddle?{externalDependencies:{spmiddle:{...manifest.externalDependencies.spmiddle,files:[...new Set([...manifest.externalDependencies.spmiddle.files,...[...sharedHostFiles].map(path=>`packages/${path}`)])].sort()}}}:{}),files:[...payloads].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([path,bytes])=>({path,bytes:bytes.length,sha256:sha(bytes)}))};
   await noLinks(root);await mkdir(dirname(root),{recursive:true});await mkdir(root);
   for(const[path,bytes]of [...payloads,['manifest.json',Buffer.from(JSON.stringify(finalManifest,null,2)+'\n')]]){await mkdir(dirname(resolve(root,path)),{recursive:true});await noLinks(dirname(resolve(root,path)));await writeFile(resolve(root,path),bytes,{flag:'wx'});}
   return {...staged,output:root,manifest:finalManifest};

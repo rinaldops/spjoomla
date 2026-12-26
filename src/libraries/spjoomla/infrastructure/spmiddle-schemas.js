@@ -17,10 +17,38 @@
  */
 import { defineListSchema } from '../../../../../SPMIDDLE/packages/sharepoint-schema/src/index.js';
 
-export const MiniJoomlaArticles = defineListSchema({
+/*
+ * Prefixo das listas: escolhido na instalação (createSPJoomlaSchemas). As
+ * instalações anteriores à escolha usam `MiniJoomla` (LEGACY_LIST_PREFIX) e
+ * nenhuma lista existente é renomeada. Os `key` lógicos não mudam.
+ */
+export const LEGACY_LIST_PREFIX = 'MiniJoomla';
+export const DEFAULT_LIST_PREFIX = 'SPJoomla';
+export const LIST_PREFIX_PATTERN = /^[A-Z][A-Za-z0-9]{1,19}$/;
+export const LIST_SUFFIXES = Object.freeze({
+  categories: 'Categories', tags: 'Tags', articles: 'Articles', menu: 'Menu',
+  extensions: 'Extensions', templates: 'Templates', moduleInstances: 'ModuleInstances', siteConfig: 'SiteConfig'
+});
+
+export function isValidListPrefix(prefix) {
+  return typeof prefix === 'string' && LIST_PREFIX_PATTERN.test(prefix);
+}
+
+export function assertListPrefix(prefix) {
+  if (!isValidListPrefix(prefix)) throw new TypeError('O prefixo das listas deve começar com letra maiúscula e ter de 2 a 20 letras ou números (A-Z, a-z, 0-9), sem espaços ou símbolos.');
+  return prefix;
+}
+
+/** Títulos finais das oito listas para um prefixo (sem validar I/O). */
+export function listTitlesFor(prefix) {
+  assertListPrefix(prefix);
+  return Object.freeze(Object.fromEntries(Object.entries(LIST_SUFFIXES).map(([domain, suffix]) => [domain, `${prefix}${suffix}`])));
+}
+
+const articlesSchema = (prefix) => defineListSchema({
   key: 'spjoomla-articles',
-  internalName: 'MiniJoomlaArticles',
-  displayName: 'MiniJoomlaArticles',
+  internalName: `${prefix}Articles`,
+  displayName: `${prefix}Articles`,
   template: 100,
   schemaVersion: 1,
   fields: [
@@ -50,10 +78,10 @@ export const MiniJoomlaArticles = defineListSchema({
   indexes: [{ fields: ['Alias'], unique: true }]
 });
 
-export const MiniJoomlaCategories = defineListSchema({
+const categoriesSchema = (prefix) => defineListSchema({
   key: 'spjoomla-categories',
-  internalName: 'MiniJoomlaCategories',
-  displayName: 'MiniJoomlaCategories',
+  internalName: `${prefix}Categories`,
+  displayName: `${prefix}Categories`,
   template: 100,
   schemaVersion: 2,
   fields: [
@@ -67,10 +95,10 @@ export const MiniJoomlaCategories = defineListSchema({
   indexes: [{ fields: ['Alias'], unique: true }]
 });
 
-export const MiniJoomlaTags = defineListSchema({
+const tagsSchema = (prefix) => defineListSchema({
   key: 'spjoomla-tags',
-  internalName: 'MiniJoomlaTags',
-  displayName: 'MiniJoomlaTags',
+  internalName: `${prefix}Tags`,
+  displayName: `${prefix}Tags`,
   template: 100,
   schemaVersion: 2,
   fields: [
@@ -83,10 +111,10 @@ export const MiniJoomlaTags = defineListSchema({
   indexes: [{ fields: ['Title'], unique: true }]
 });
 
-export const MiniJoomlaMenu = defineListSchema({
+const menuSchema = (prefix) => defineListSchema({
   key: 'spjoomla-menu',
-  internalName: 'MiniJoomlaMenu',
-  displayName: 'MiniJoomlaMenu',
+  internalName: `${prefix}Menu`,
+  displayName: `${prefix}Menu`,
   template: 100,
   schemaVersion: 1,
   fields: [
@@ -124,10 +152,10 @@ export const MiniJoomlaMenu = defineListSchema({
  * no momento do registro — só para auditoria/exibição no painel
  * "Extensões"; o runtime usa exclusivamente EntryPointUrl.
  */
-export const MiniJoomlaExtensions = defineListSchema({
+const extensionsSchema = (prefix) => defineListSchema({
   key: 'spjoomla-extensions',
-  internalName: 'MiniJoomlaExtensions',
-  displayName: 'MiniJoomlaExtensions',
+  internalName: `${prefix}Extensions`,
+  displayName: `${prefix}Extensions`,
   template: 100,
   schemaVersion: 4,
   fields: [
@@ -157,8 +185,8 @@ export const MiniJoomlaExtensions = defineListSchema({
   indexes: [{ fields: ['Key'], unique: true }]
 });
 
-export const MiniJoomlaTemplates = defineListSchema({
-  key: 'spjoomla-templates', internalName: 'MiniJoomlaTemplates', displayName: 'MiniJoomlaTemplates', template: 100, schemaVersion: 1,
+const templatesSchema = (prefix) => defineListSchema({
+  key: 'spjoomla-templates', internalName: `${prefix}Templates`, displayName: `${prefix}Templates`, template: 100, schemaVersion: 1,
   fields: [
     { internalName: 'Title', displayName: 'Title', type: 'Text', required: true },
     { internalName: 'Key', displayName: 'Key', type: 'Text', required: true },
@@ -199,10 +227,10 @@ export const MiniJoomlaTemplates = defineListSchema({
  *     `ScopeCategoryAlias` estiver preenchido, restringe ainda mais à
  *     categoria daquele alias.
  */
-export const MiniJoomlaModuleInstances = defineListSchema({
+const moduleInstancesSchema = (prefix) => defineListSchema({
   key: 'spjoomla-module-instances',
-  internalName: 'MiniJoomlaModuleInstances',
-  displayName: 'MiniJoomlaModuleInstances',
+  internalName: `${prefix}ModuleInstances`,
+  displayName: `${prefix}ModuleInstances`,
   template: 100,
   schemaVersion: 3,
   fields: [
@@ -246,14 +274,14 @@ export const MiniJoomlaModuleInstances = defineListSchema({
  * (achatado em dois campos de texto, já que é um objeto `{title, html}`
  * pequeno e opcional).
  */
-export const MiniJoomlaSiteConfig = defineListSchema({
+const siteConfigSchema = (prefix) => defineListSchema({
   key: 'spjoomla-site-config',
-  internalName: 'MiniJoomlaSiteConfig',
-  displayName: 'MiniJoomlaSiteConfig',
+  internalName: `${prefix}SiteConfig`,
+  displayName: `${prefix}SiteConfig`,
   template: 100,
   schemaVersion: 2,
   fields: [
-    { internalName: 'Title', displayName: 'Title', type: 'Text', required: true, defaultValue: 'MiniJoomlaSiteConfig' },
+    { internalName: 'Title', displayName: 'Title', type: 'Text', required: true, defaultValue: `${prefix}SiteConfig` },
     { internalName: 'SiteName', displayName: 'SiteName', type: 'Text' },
     { internalName: 'TemplateKey', displayName: 'TemplateKey', type: 'Text' },
     { internalName: 'SiteDescription', displayName: 'SiteDescription', type: 'MultilineText' },
@@ -276,14 +304,32 @@ export const MiniJoomlaSiteConfig = defineListSchema({
   ]
 });
 
-/* Mapa de domínios usado por spmiddle-data-sources.js e spmiddle-repositories.js. */
-export const SPJOOMLA_SCHEMAS = Object.freeze({
-  articles: MiniJoomlaArticles,
-  categories: MiniJoomlaCategories,
-  tags: MiniJoomlaTags,
-  menu: MiniJoomlaMenu,
-  extensions: MiniJoomlaExtensions,
-  templates: MiniJoomlaTemplates,
-  moduleInstances: MiniJoomlaModuleInstances,
-  siteConfig: MiniJoomlaSiteConfig
-});
+/*
+ * Fonte única dos nomes das listas: o mesmo mapa de domínios de sempre, com
+ * internalName/displayName = prefixo + sufixo. Valida o prefixo.
+ */
+export function createSPJoomlaSchemas(prefix) {
+  assertListPrefix(prefix);
+  return Object.freeze({
+    articles: articlesSchema(prefix),
+    categories: categoriesSchema(prefix),
+    tags: tagsSchema(prefix),
+    menu: menuSchema(prefix),
+    extensions: extensionsSchema(prefix),
+    templates: templatesSchema(prefix),
+    moduleInstances: moduleInstancesSchema(prefix),
+    siteConfig: siteConfigSchema(prefix)
+  });
+}
+
+/* Mapa de domínios usado por spmiddle-data-sources.js e spmiddle-repositories.js (prefixo legado). */
+export const SPJOOMLA_SCHEMAS = createSPJoomlaSchemas(LEGACY_LIST_PREFIX);
+
+export const MiniJoomlaArticles = SPJOOMLA_SCHEMAS.articles;
+export const MiniJoomlaCategories = SPJOOMLA_SCHEMAS.categories;
+export const MiniJoomlaTags = SPJOOMLA_SCHEMAS.tags;
+export const MiniJoomlaMenu = SPJOOMLA_SCHEMAS.menu;
+export const MiniJoomlaExtensions = SPJOOMLA_SCHEMAS.extensions;
+export const MiniJoomlaTemplates = SPJOOMLA_SCHEMAS.templates;
+export const MiniJoomlaModuleInstances = SPJOOMLA_SCHEMAS.moduleInstances;
+export const MiniJoomlaSiteConfig = SPJOOMLA_SCHEMAS.siteConfig;

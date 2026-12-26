@@ -1,6 +1,6 @@
 import { createJoomlaDiscoveryService, sha256 } from './joomla-discovery.js';
 import { packagePath } from './joomla-manifest.js';
-import { createJoomlaExtensionInstaller } from './joomla-extension-installer.js';
+import { createJoomlaExtensionInstaller, createJoomlaTemplateInstaller } from './joomla-extension-installer.js';
 import { readExtensionZip } from './extension-zip-reader.js';
 
 const INVENTORY = 'MANIFEST-SHA256.json';
@@ -74,19 +74,71 @@ function memoryClient(files) {
   };
 }
 
+const TYPE_ORDER = Object.freeze({ Component: 0, Module: 1, Template: 2 });
+
+function assertSupportedEntries(entries) {
+  const seen = new Set();
+  for (const entry of entries) {
+    if (seen.has(entry.key)) fail(`O ZIP contém a chave ${entry.key} em mais de um item.`);
+    seen.add(entry.key);
+  }
+  for (const entry of entries) {
+    if (entry.status !== 'ready') fail(`O ZIP contém um item que não pôde ser verificado (${entry.key}): ${entry.error ?? entry.status}`);
+    if (entry.type === 'Plugin') fail(`O ZIP contém um plugin (${entry.key}); a importação aceita apenas módulos, componentes e templates do site.`);
+    if (!Object.hasOwn(TYPE_ORDER, entry.type)) fail(`O ZIP contém um item de tipo não suportado (${entry.key}).`);
+    if (entry.type === 'Template' && entry.client !== 'site') fail(`O ZIP contém um template de administração (${entry.key}); apenas templates do site são aceitos.`);
+  }
+}
+
+// Deterministic install order: components, modules, templates; by key inside a type.
+const byInstallOrder = (a, b) => TYPE_ORDER[a.descriptor.type] - TYPE_ORDER[b.descriptor.type]
+  || (a.descriptor.key < b.descriptor.key ? -1 : a.descriptor.key > b.descriptor.key ? 1 : 0);
+
 async function inspectPackage(root, files, isCurrent) {
   const discovery = createJoomlaDiscoveryService({ roots: [{ ...root, files }] });
   const report = await discovery.scanReport();
-  const [candidate] = report.entries;
-  if (!report.complete || report.entries.length !== 1 || candidate.status !== 'ready' || !['Module', 'Component'].includes(candidate.type)) {
-    fail('O ZIP deve conter um único módulo ou componente XML verificável.');
-  }
-  const descriptor = await discovery.verify(candidate, { isCurrent });
-  return { discovery, candidate, descriptor };
+  if (!report.complete || !report.entries.length) fail('O ZIP deve conter ao menos um módulo, componente ou template XML verificável.');
+  assertSupportedEntries(report.entries);
+  const items = [];
+  for (const candidate of report.entries) items.push({ candidate, descriptor: await discovery.verify(candidate, { isCurrent }) });
+  return { discovery, items: items.sort(byInstallOrder) };
+}
+
+function installedMetadata(row) {
+  try { return JSON.parse(row.manifestJson || '{}')?.spJoomla; } catch { return undefined; }
+}
+
+const itemSummary = ({ descriptor }, row) => ({ type: descriptor.type, key: descriptor.key, title: row?.title ?? descriptor.title });
+
+function importResult(rows) {
+  return { row: rows[0].row, existing: rows.every(item => item.existing), rows };
 }
 
 export function createExtensionImportService({ libraryPath, roots, storage, admin, repositories, assertAtomicKey, supportsComponents } = {}) {
   let busy = false;
+
+  // existing = identical package already registered; anything else with the same key is a conflict.
+  async function classify(items, inventoryHash) {
+    const extensionRows = items.some(({ descriptor }) => descriptor.type !== 'Template') ? await admin.extensions.list() : [];
+    const templateRows = items.some(({ descriptor }) => descriptor.type === 'Template') ? await admin.templates.list() : [];
+    return items.map(item => {
+      const { descriptor, candidate } = item;
+      if (descriptor.type === 'Template') {
+        const row = templateRows.find(entry => entry.key === descriptor.key);
+        if (!row) return { item, row: null, existing: false };
+        if (row.entryPointUrl === descriptor.entryPointUrl) return { item, row, existing: true };
+        fail(`O template ${descriptor.key} já está instalado em outra revisão. Remova-o ou use a tela de revisão de template. Nada foi instalado.`);
+      }
+      const row = extensionRows.find(entry => entry.key === descriptor.key);
+      if (!row) return { item, row: null, existing: false };
+      const metadata = installedMetadata(row);
+      if (row.type === descriptor.type && metadata?.inventoryHash === inventoryHash && metadata.fingerprint === candidate.fingerprint) {
+        return { item, row, existing: true };
+      }
+      fail(`Já existe outra revisão da extensão ${descriptor.key}. Use o fluxo de atualização. Nada foi instalado.`);
+    });
+  }
+
   async function install(zip, { isCurrent = () => true } = {}) {
     if (busy) fail('Já há uma importação em andamento.');
     busy = true;
@@ -98,41 +150,72 @@ export function createExtensionImportService({ libraryPath, roots, storage, admi
         id: `zip-${inventoryHash}`, baseUrl: `${libraryPath}/extension-packages/${inventoryHash}`,
         inventoryHash, immutable: true, discover: true
       };
-      const verified = await inspectPackage(root, memoryClient(files), isCurrent);
-      const { descriptor, candidate } = verified;
-      if (descriptor.type === 'Component' && !supportsComponents) fail('A instalação não suporta o tipo Component.');
+      const local = await inspectPackage(root, memoryClient(files), isCurrent);
+      if (!supportsComponents && local.items.some(({ descriptor }) => descriptor.type === 'Component')) fail('A instalação não suporta o tipo Component.');
+      const hasTemplate = local.items.some(({ descriptor }) => descriptor.type === 'Template');
+      if (hasTemplate && (!admin?.templates || admin.templates.available === false
+        || typeof admin.templates.list !== 'function' || typeof admin.templates.create !== 'function')) {
+        fail('O ZIP contém um template, mas o cadastro de templates não está disponível neste host. Nada foi instalado.');
+      }
       const snapshot = await roots.inspect({ isCurrent });
       if (snapshot.status !== 'ready') fail(snapshot.message);
       const existingRoot = snapshot.configuration.joomlaDiscoveryRoots.find(item => item.id === root.id);
-      const installed = (await admin.extensions.list()).find(row => row.key === descriptor.key);
-      if (installed) {
-        const metadata = JSON.parse(installed.manifestJson || '{}').spJoomla;
-        if (installed.type === descriptor.type && metadata?.inventoryHash === inventoryHash && metadata.fingerprint === candidate.fingerprint) {
-          return { row: installed, existing: true };
-        }
-        fail('Já existe outra revisão dessa extensão. Use o fluxo de atualização.');
-      }
+      // Classify every item before the first write: a conflict must leave no trace.
+      const plan = await classify(local.items, inventoryHash);
+      if (plan.every(entry => entry.existing)) return importResult(plan.map(entry => ({ ...itemSummary(entry.item, entry.row), existing: true, row: entry.row })));
       if (existingRoot && (!existingRoot.discover || existingRoot.baseUrl.replace(/\/$/, '') !== root.baseUrl || existingRoot.inventoryHash !== inventoryHash)) {
         fail('A raiz existente está divergente ou desativada na descoberta.');
       }
-      if (await assertAtomicKey() !== true) fail('A unicidade das chaves das extensões não foi confirmada.');
+      if (plan.some(entry => !entry.existing && entry.item.descriptor.type !== 'Template') && await assertAtomicKey() !== true) {
+        fail('A unicidade das chaves das extensões não foi confirmada.');
+      }
       current();
       await storage.publish(root, [...files].map(([path, bytes]) => ({
         path, bytes, contentType: contentType(path)
       })), { isCurrent });
       current();
       const remote = await inspectPackage(root, storage.fileClient(root), isCurrent);
-      const styles = [...descriptor.styles];
+      const remoteByKey = new Map(remote.items.map(item => [item.descriptor.key, item]));
+      for (const { descriptor } of local.items) {
+        const published = remoteByKey.get(descriptor.key)?.descriptor;
+        if (remoteByKey.size !== local.items.length || published?.type !== descriptor.type || published.entryPointUrl !== descriptor.entryPointUrl) {
+          fail('O pacote publicado diverge do conteúdo do ZIP.');
+        }
+      }
       const input = { joomlaDiscoveryRoots: [root], moduleStyles: {}, moduleStyleRevisions: {} };
-      if (descriptor.type === 'Module') {
+      for (const { descriptor } of local.items) {
+        if (descriptor.type !== 'Module') continue;
+        const styles = [...descriptor.styles];
         input.moduleStyles[descriptor.key] = styles;
         input.moduleStyleRevisions[descriptor.key] = { [descriptor.entryPointUrl]: styles };
       }
       const approved = await roots.add({ input, expectedETag: snapshot.etag, confirm: true, isCurrent });
       if (approved.status !== 'ready') fail(approved.message);
       current();
-      const installer = createJoomlaExtensionInstaller({ discovery: remote.discovery, admin, repositories, assertAtomicKey });
-      return { row: await installer.install(remote.candidate, { isCurrent }), existing: false };
+      let extensionInstaller, templateInstaller;
+      const rows = [];
+      for (const entry of plan) {
+        const { descriptor } = entry.item;
+        if (entry.existing) { rows.push({ ...itemSummary(entry.item, entry.row), existing: true, row: entry.row }); continue; }
+        const published = remoteByKey.get(descriptor.key);
+        try {
+          current();
+          let row;
+          if (descriptor.type === 'Template') {
+            templateInstaller ??= createJoomlaTemplateInstaller({ discovery: remote.discovery, admin, enabled: false });
+            row = await templateInstaller.install(published.candidate, { isCurrent });
+          } else {
+            extensionInstaller ??= createJoomlaExtensionInstaller({ discovery: remote.discovery, admin, repositories, assertAtomicKey });
+            row = await extensionInstaller.install(published.candidate, { isCurrent });
+          }
+          rows.push({ ...itemSummary(entry.item, row), existing: false, row });
+        } catch (error) {
+          const done = rows.filter(item => !item.existing);
+          if (!done.length) throw error;
+          throw new Error(`A importação parou em ${descriptor.key}: ${error.message} Já instalados nesta importação: ${done.map(item => item.key).join(', ')}. Importe o mesmo ZIP novamente para retomar; os itens já instalados serão reportados como existentes.`, { cause: error });
+        }
+      }
+      return importResult(rows);
     } finally { busy = false; }
   }
   return Object.freeze({ install });

@@ -69,8 +69,6 @@ function normalizeRoot(root) {
 /** Files are read through injected ports; scan never imports code or writes. */
 export function createJoomlaDiscoveryService({ roots = [], legacy = null, maxFolders = 500, maxCandidates = 200, timeoutMs = 60000 } = {}) {
   if (!Array.isArray(roots)) throw new TypeError('Raizes XML invalidas.');
-  // Inspection remains possible above capacity; every write is gated by the
-  // roots service, which alone applies MAX_EXTENSION_ROOTS and FIFO eviction.
   for (const limit of [maxFolders, maxCandidates, timeoutMs]) if (!Number.isSafeInteger(limit) || limit < 1) throw new TypeError('Limites de descoberta invalidos.');
   const sources = roots.map(normalizeRoot);
   if (new Set(sources.map((root) => root.id)).size !== sources.length) throw new TypeError('Raizes duplicadas.');

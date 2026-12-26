@@ -50,7 +50,6 @@ tests/
 /scripts/*
 !/scripts/check-syntax.js
 !/scripts/component-type-migration.js
-!/scripts/deploy-root-capacity.js
 !/scripts/deploy-sharepoint.mjs
 !/scripts/generate-icons-library.js
 !/scripts/module-manifests.js

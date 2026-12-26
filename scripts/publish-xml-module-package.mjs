@@ -9,7 +9,6 @@ import { createSharePointBrowserBridge, createSharePointPackageTransfer, createS
 import { createSharePointExtensionRootsPort } from '../src/libraries/spjoomla/infrastructure/sharepoint-extension-roots.js';
 import { createSPJoomlaAdminApp } from '../src/libraries/spjoomla/composition/createSPJoomlaAdminApp.js';
 import { SPJOOMLA_SCHEMAS } from '../src/libraries/spjoomla/infrastructure/spmiddle-schemas.js';
-import { createSharePointRootReplacementJournal } from '../src/libraries/spjoomla/infrastructure/installation-journal.js';
 
 // Equivalentes que o SharePoint serve para o mesmo tipo (27/11/2026: .xml veio como text/xml).
 // CSS continua exigindo text/css; JS, somente tipos executaveis.
@@ -193,8 +192,7 @@ export async function publishXmlModulePackage({ args, transferFactory, roots, no
     const snapshot = await roots.inspect();
     if (snapshot.status !== 'ready') throw new Error(snapshot.message);
     if (typeof roots.add !== 'function') throw new Error('Serviço central de raízes não configurado.');
-    // Approval, capacity and FIFO are deliberately delegated to one service;
-    // the publisher never chooses an eviction root or duplicates a limit.
+    // Approval is deliberately delegated to the central roots service.
     approval = await roots.add({ input: packageInfo.hostConfig, expectedETag: snapshot.etag, confirm: true });
     if (approval.status !== 'ready') throw new Error(approval.message);
   }
@@ -217,8 +215,7 @@ export async function createPublisherRoots({ web, session, rpc, expectedOrigin, 
   const fileClientFactory = ({ root, webUrl }) => createSharePointBrowserFileClient({ web: webUrl, root, callInBrowser: client.callInBrowser });
   const port = createSharePointExtensionRootsPort({ webUrl: web, libraryPath, transport, mutationTransportFactory, fileClientFactory });
   const lists = providedLists ?? await readListsConfiguration({ transport });
-  const rootReplacementJournal = createSharePointRootReplacementJournal({ transport, webUrl: web, libraryPath, mutationTransportFactory });
-  const composition = app ?? createSPJoomlaAdminApp({ webUrl: web, lists, extensionRootsPort: port, joomlaFileClientFactory: fileClientFactory, rootReplacementJournal,
+  const composition = app ?? createSPJoomlaAdminApp({ webUrl: web, lists, extensionRootsPort: port, joomlaFileClientFactory: fileClientFactory,
     transportFactory: () => transport, repositoryMutationTransportFactory: guard => createSharePointBrowserRequestTransport({ web, callInBrowser: client.callInBrowser, bridgeFetch: client.bridgeFetch, isCurrent: guard })
   });
   return composition.extensionRootsService;

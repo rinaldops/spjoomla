@@ -265,8 +265,9 @@ export function createJoomlaExtensionInstaller({ discovery, admin, repositories,
  * the same key is reported as already installed, same as the manual JSON
  * discovery path in com_templates/src/Controller/discover.js.
  */
-export function createJoomlaTemplateInstaller({ discovery, admin } = {}) {
+export function createJoomlaTemplateInstaller({ discovery, admin, enabled = true } = {}) {
   if (!discovery?.verify || !admin?.templates) throw new TypeError('Composicao do instalador XML de templates invalida.');
+  if (typeof enabled !== 'boolean') throw new TypeError('Opcao enabled do instalador de templates deve ser booleana.');
 
   async function install(candidate, options = {}) {
     const descriptor = await discovery.verify(candidate, options);
@@ -277,7 +278,7 @@ export function createJoomlaTemplateInstaller({ discovery, admin } = {}) {
       styles: [...descriptor.styles], positions: [...descriptor.positions],
       ...(descriptor.paramDefinitions.length ? { paramDefinitions: [...descriptor.paramDefinitions] } : {}),
       ...(descriptor.layoutCatalog.length ? { layoutCatalog: descriptor.layoutCatalog.map((entry) => ({ ...entry })) } : {}),
-      discoveredFrom: candidate.discoveredFrom, enabled: true
+      discoveredFrom: candidate.discoveredFrom, enabled
     });
   }
 

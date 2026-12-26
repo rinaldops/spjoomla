@@ -7,7 +7,7 @@
  * ModuleLayout column (see export below); the port's own policies for new
  * installations already include the column through SPJOOMLA_SCHEMAS.
  */
-import { SPJOOMLA_SCHEMAS } from './spmiddle-schemas.js';
+import { SPJOOMLA_SCHEMAS, LEGACY_LIST_PREFIX, LIST_SUFFIXES, createSPJoomlaSchemas, isValidListPrefix } from './spmiddle-schemas.js';
 
 const DOMAINS = Object.freeze(Object.keys(SPJOOMLA_SCHEMAS));
 const FORMAT = 'spjoomla-installation-v1';
@@ -57,8 +57,23 @@ function jsonData(input) {
   return result;
 }
 
-function keys(value, expected) {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== expected.length || expected.some(key => !Object.hasOwn(value, key))) fail('unsupported-configuration');
+function keys(value, expected, optional = []) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || expected.some(key => !Object.hasOwn(value, key)) || Object.keys(value).some(key => !expected.includes(key) && !optional.includes(key))) fail('unsupported-configuration');
+}
+
+/** Prefixo efetivo de uma configuração: sem `listPrefix` é a instalação legada. */
+export function configurationListPrefix(configuration) {
+  return configuration && typeof configuration === 'object' && Object.hasOwn(configuration, 'listPrefix') ? configuration.listPrefix : LEGACY_LIST_PREFIX;
+}
+
+function prefixOfSchemas(schemas) {
+  const title = schemas?.siteConfig?.displayName;
+  const suffix = LIST_SUFFIXES.siteConfig;
+  if (typeof title !== 'string' || !title.endsWith(suffix) || !isValidListPrefix(title.slice(0, -suffix.length))) fail('invalid-schemas');
+  const prefix = title.slice(0, -suffix.length);
+  const derived = createSPJoomlaSchemas(prefix);
+  if (DOMAINS.some(domain => schemas[domain]?.displayName !== derived[domain].displayName || schemas[domain]?.template !== derived[domain].template)) fail('invalid-schemas');
+  return prefix;
 }
 
 function path(value) {
@@ -86,9 +101,10 @@ const text = (value, limit, empty = false) => typeof value === 'string' && value
  */
 export function validateInstallationConfiguration(input, context) {
   const value = jsonData(input);
-  keys(value, ['format', 'state', 'webUrl', 'libraryPath', 'lists', 'initialSite', 'joomlaDiscoveryRoots', 'moduleStyles', 'moduleStyleRevisions']);
+  keys(value, ['format', 'state', 'webUrl', 'libraryPath', 'lists', 'initialSite', 'joomlaDiscoveryRoots', 'moduleStyles', 'moduleStyleRevisions'], ['listPrefix']);
   const ctx = installationContext(value.webUrl, value.libraryPath);
-  if (value.format !== FORMAT || value.state !== 'installed' || context && (ctx.webUrl !== context.webUrl || ctx.libraryPath !== context.libraryPath)) fail('unsupported-configuration');
+  if (Object.hasOwn(value, 'listPrefix') && !isValidListPrefix(value.listPrefix)) fail('unsupported-configuration');
+  if (value.format !== FORMAT || value.state !== 'installed' || context && (ctx.webUrl !== context.webUrl || ctx.libraryPath !== context.libraryPath || context.listPrefix !== undefined && configurationListPrefix(value) !== context.listPrefix)) fail('unsupported-configuration');
   keys(value.lists, DOMAINS);
   const ids = new Set();
   for (const domain of DOMAINS) {
@@ -107,9 +123,9 @@ export function validateInstallationConfiguration(input, context) {
   return value;
 }
 
-function policy(domain) {
-  const schema = SPJOOMLA_SCHEMAS[domain];
-  if (!Object.hasOwn(SPJOOMLA_SCHEMAS, domain)) fail('unknown-domain');
+function policy(schemas, domain) {
+  if (!Object.hasOwn(schemas, domain)) fail('unknown-domain');
+  const schema = schemas[domain];
   return schema.fields.filter(field => !(domain === 'extensions' && field.internalName === 'Folder')).map(field => {
     const index = schema.indexes.find(entry => entry.fields.includes(field.internalName));
     return {
@@ -170,13 +186,17 @@ function nextPath(value, original) {
  * before actual fetch dispatch, including after awaited digest acquisition, and
  * forwards the request's AbortSignal. An ordinary transport enables reads only.
  */
-export function createSharePointInstallationPort({ transport, webUrl, libraryPath, mutationTransportFactory } = {}) {
+export function createSharePointInstallationPort({ transport, webUrl, libraryPath, mutationTransportFactory, schemas, listPrefix } = {}) {
   if (!transport || typeof transport.request !== 'function') throw new TypeError('transport.request deve ser uma função.');
   if (mutationTransportFactory !== undefined && typeof mutationTransportFactory !== 'function') throw new TypeError('mutationTransportFactory deve ser uma função.');
+  if (schemas !== undefined && listPrefix !== undefined) throw new TypeError('Informe schemas ou listPrefix, não ambos.');
+  if (listPrefix !== undefined && !isValidListPrefix(listPrefix)) throw new TypeError('listPrefix inválido.');
+  const lists = schemas ?? (listPrefix === undefined ? SPJOOMLA_SCHEMAS : createSPJoomlaSchemas(listPrefix));
+  const prefix = prefixOfSchemas(lists);
   const ctx = installationContext(webUrl, libraryPath);
   if (transport.webUrl !== undefined && (transport.webUrl === '' ? '/' : path(transport.webUrl)) !== ctx.webUrl) fail('invalid-context');
   const api = `${ctx.webUrl === '/' ? '' : ctx.webUrl}/_api/web`;
-  const listRoot = domain => { policy(domain); return `${api}/lists/getbytitle('${SPJOOMLA_SCHEMAS[domain].displayName}')`; };
+  const listRoot = domain => { policy(lists, domain); return `${api}/lists/getbytitle('${lists[domain].displayName}')`; };
   const configPath = `${ctx.libraryPath}/installation.json`;
   const fileRoot = `${api}/GetFileByServerRelativePath(decodedurl='${quote(configPath)}')`;
   const owned = new Set();
@@ -247,7 +267,7 @@ export function createSharePointInstallationPort({ transport, webUrl, libraryPat
     const response = await request(`${listRoot(domain)}?$select=${LIST_SELECT}`, { method: 'GET' }, allowMissing, operation);
     if (!response) return null;
     const info = entity(response);
-    if (!info || typeof info !== 'object' || info.Title !== SPJOOMLA_SCHEMAS[domain].displayName || !Number.isSafeInteger(info.ItemCount) || info.ItemCount < 0 || !Number.isSafeInteger(info.BaseTemplate)) fail('incomplete-list');
+    if (!info || typeof info !== 'object' || info.Title !== lists[domain].displayName || !Number.isSafeInteger(info.ItemCount) || info.ItemCount < 0 || !Number.isSafeInteger(info.BaseTemplate)) fail('incomplete-list');
     return { id: id(info.Id), title: info.Title, template: info.BaseTemplate, itemCount: info.ItemCount };
   }
 
@@ -282,11 +302,11 @@ export function createSharePointInstallationPort({ transport, webUrl, libraryPat
   }
 
   async function inspectList(domain, expectedId, operation) {
-    const expected = policy(domain), info = await listInfo(domain, expectedId === undefined, operation);
-    if (!info) return { domain, title: SPJOOMLA_SCHEMAS[domain].displayName, id: null, exists: false, compatible: false, empty: true, itemCount: 0, issues: [], fingerprint: await fingerprint({ domain, exists: false, policy: expected }) };
+    const expected = policy(lists, domain), info = await listInfo(domain, expectedId === undefined, operation);
+    if (!info) return { domain, title: lists[domain].displayName, id: null, exists: false, compatible: false, empty: true, itemCount: 0, issues: [], fingerprint: await fingerprint({ domain, exists: false, policy: expected }) };
     if (expectedId !== undefined && info.id !== id(expectedId)) fail('list-identity-conflict');
     const found = await fields(domain, operation), byName = new Map(found.map(field => [field.InternalName, field])), actual = [], issues = [];
-    if (info.template !== SPJOOMLA_SCHEMAS[domain].template) issues.push('list:template');
+    if (info.template !== lists[domain].template) issues.push('list:template');
     for (const field of expected) {
       if (!byName.has(field.name)) { issues.push(`${field.name}:missing`); actual.push({ name: field.name, missing: true }); }
       else { const checked = fieldPolicy(byName.get(field.name), field); actual.push(checked.actual); issues.push(...checked.issues); }
@@ -341,7 +361,7 @@ export function createSharePointInstallationPort({ transport, webUrl, libraryPat
   async function ownedEmpty(domain, expectedId, operation) {
     if (!owned.has(expectedId)) fail('list-not-owned');
     const info = await listInfo(domain, false, operation);
-    if (info.id !== expectedId || info.itemCount !== 0 || info.template !== SPJOOMLA_SCHEMAS[domain].template) fail('list-ownership-conflict');
+    if (info.id !== expectedId || info.itemCount !== 0 || info.template !== lists[domain].template) fail('list-ownership-conflict');
   }
 
   async function configureField(domain, listId, expected, operation) {
@@ -383,16 +403,16 @@ export function createSharePointInstallationPort({ transport, webUrl, libraryPat
   }
 
   async function provisionList(domain, { expectedAbsent, isCurrent, signal } = {}) {
-    const expected = policy(domain);
+    const expected = policy(lists, domain);
     if (expectedAbsent !== true) fail('expected-absence-required');
     const operation = writeOperation(isCurrent, signal);
     if (await listInfo(domain, true, operation)) fail('list-already-exists');
     // The second absence check is immediately adjacent to POST. Server-side name
     // uniqueness is still required; this is not a cross-session transaction.
     if (await listInfo(domain, true, operation)) fail('list-already-exists');
-    const response = await request(`${api}/lists`, { method: 'POST', headers: { 'Content-Type': 'application/json;odata=verbose' }, body: { __metadata: { type: 'SP.List' }, Title: SPJOOMLA_SCHEMAS[domain].displayName, BaseTemplate: SPJOOMLA_SCHEMAS[domain].template } }, false, operation);
+    const response = await request(`${api}/lists`, { method: 'POST', headers: { 'Content-Type': 'application/json;odata=verbose' }, body: { __metadata: { type: 'SP.List' }, Title: lists[domain].displayName, BaseTemplate: lists[domain].template } }, false, operation);
     const created = entity(response), listId = id(created?.Id);
-    if (created.Title !== SPJOOMLA_SCHEMAS[domain].displayName || owned.has(listId)) fail('invalid-list-identity');
+    if (created.Title !== lists[domain].displayName || owned.has(listId)) fail('invalid-list-identity');
     owned.add(listId);
     await ownedEmpty(domain, listId, operation);
     for (const field of expected) await configureField(domain, listId, field, operation);
@@ -401,14 +421,15 @@ export function createSharePointInstallationPort({ transport, webUrl, libraryPat
     return result;
   }
 
-  async function writeConfiguration(input, { expectedAbsent, isCurrent, signal } = {}) {
-    const configuration = validateInstallationConfiguration(input, ctx);
+  async function writeConfiguration(input, { expectedAbsent, isCurrent, signal, adopt = false } = {}) {
+    const configuration = validateInstallationConfiguration(input, { ...ctx, listPrefix: prefix });
     if (expectedAbsent !== true) fail('expected-absence-required');
     const operation = writeOperation(isCurrent, signal);
     if (await configurationMetadata(true, operation)) fail('configuration-already-exists');
     for (const domain of DOMAINS) {
       const checked = await verifiedList(domain, configuration.lists[domain].listId, operation);
-      if (!checked.compatible || !checked.empty) fail('configuration-list-conflict');
+      // Adopted lists keep their content: only identity/schema compatibility is required.
+      if (!checked.compatible || (adopt !== true && !checked.empty)) fail('configuration-list-conflict');
     }
     // The distributable must already have been copied. No implicit folder/library
     // creation, package upload, overwrite, native rows or extension registration.
@@ -440,7 +461,34 @@ export function createSharePointInstallationPort({ transport, webUrl, libraryPat
     await request(target, { method: 'DELETE', etag: currentETag }, false, operation);
     if (await listInfo(receipt.domain, true, operation)) fail('reset-list-not-removed');
   }
-  return Object.freeze({ ...ctx, inspect, provisionList, verifyList, writeConfiguration, removeVerifiedEmptyList });
+  // Read-only census of lists whose title is <prefix><suffix> of the eight domains, grouped by prefix.
+  async function discoverListSets({ isCurrent, signal } = {}) {
+    if (isCurrent !== undefined && typeof isCurrent !== 'function') fail('invalid-current');
+    const op = { signal, check() { if (signal?.aborted) fail('operation-aborted'); if (isCurrent !== undefined && isCurrent() !== true) fail('stale-operation'); } };
+    op.check();
+    const root = `${api}/lists`, visited = new Set(), sets = new Map();
+    let url = `${root}?$select=Id,Title,BaseTemplate,ItemCount&$top=500`;
+    while (url) {
+      if (visited.size >= 40 || visited.has(url)) fail('incomplete-collection');
+      visited.add(url);
+      const response = await request(url, { method: 'GET' }, false, op), data = response.data, page = data?.value ?? data?.d?.results;
+      if (!Array.isArray(page) || data?.truncated === true || data?.complete === false || data?.d?.truncated === true || data?.d?.complete === false) fail('incomplete-collection');
+      for (const list of page) {
+        if (!list || typeof list.Title !== 'string' || list.BaseTemplate !== 100) continue;
+        const domain = DOMAINS.find(name => list.Title.endsWith(LIST_SUFFIXES[name]) && isValidListPrefix(list.Title.slice(0, -LIST_SUFFIXES[name].length)));
+        if (!domain || !Number.isSafeInteger(list.ItemCount) || list.ItemCount < 0) continue;
+        const listPrefix = list.Title.slice(0, -LIST_SUFFIXES[domain].length);
+        if (!sets.has(listPrefix)) sets.set(listPrefix, new Map());
+        sets.get(listPrefix).set(domain, { domain, id: id(list.Id), itemCount: list.ItemCount });
+      }
+      const next = data?.['@odata.nextLink'] ?? data?.['odata.nextLink'] ?? data?.d?.__next;
+      url = next === undefined || next === null ? null : nextPath(next, root);
+    }
+    op.check();
+    return [...sets.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([listPrefix, found]) => ({ prefix: listPrefix, lists: [...found.values()] }));
+  }
+
+  return Object.freeze({ ...ctx, listPrefix: prefix, inspect, readConfiguration: () => readConfiguration(), discoverListSets, provisionList, verifyList, writeConfiguration, removeVerifiedEmptyList });
 }
 
 /*
@@ -487,11 +535,12 @@ export const MODULE_LAYOUT_COLUMN = Object.freeze({
   required: false
 });
 
-export async function probeModuleLayoutColumn({ transport, webUrl } = {}) {
+export async function probeModuleLayoutColumn({ transport, webUrl, listPrefix = LEGACY_LIST_PREFIX } = {}) {
   if (!transport || typeof transport.request !== 'function') throw new TypeError('transport.request deve ser uma função.');
+  if (!isValidListPrefix(listPrefix)) throw new TypeError('listPrefix inválido.');
   const web = path(webUrl);
   const api = `${web === '/' ? '' : web}/_api/web`;
-  const listRoot = `${api}/lists/getbytitle('${MODULE_LAYOUT_COLUMN.listTitle}')`;
+  const listRoot = `${api}/lists/getbytitle('${listPrefix}${LIST_SUFFIXES.moduleInstances}')`;
   // Somente leitura: nenhuma requisição de escrita parte desta função. O
   // transporte injetado (criptografia/credencial) permanece decisão do chamador.
   const listResponse = await transport.request(`${listRoot}?$select=Id,Title`, { method: 'GET' }).catch((error) => error?.status === 404 ? null : Promise.reject(error));
@@ -582,14 +631,15 @@ export async function probeModuleLayoutColumn({ transport, webUrl } = {}) {
  *   { reason: 'incompatible', issues, field }
  *   { reason: 'compatible', evidence, field }
  */
-export async function probeExtensionTypeColumn({ transport, webUrl } = {}) {
+export async function probeExtensionTypeColumn({ transport, webUrl, listPrefix = LEGACY_LIST_PREFIX } = {}) {
   if (!transport || typeof transport.request !== 'function') throw new TypeError('transport.request deve ser uma função.');
+  if (!isValidListPrefix(listPrefix)) throw new TypeError('listPrefix inválido.');
   const web = path(webUrl);
   const api = `${web === '/' ? '' : web}/_api/web`;
   const schema = SPJOOMLA_SCHEMAS.extensions;
   const expectedField = schema.fields.find((field) => field.internalName === 'Type');
   const expected = Object.freeze({
-    listTitle: schema.displayName,
+    listTitle: `${listPrefix}${LIST_SUFFIXES.extensions}`,
     internalName: expectedField.internalName,
     type: expectedField.type,
     required: expectedField.required === true,
@@ -669,11 +719,12 @@ export const EXTENSION_STORAGE_COLUMN = Object.freeze({
   required: false
 });
 
-export async function probeExtensionStorageColumn({ transport, webUrl } = {}) {
+export async function probeExtensionStorageColumn({ transport, webUrl, listPrefix = LEGACY_LIST_PREFIX } = {}) {
   if (!transport || typeof transport.request !== 'function') throw new TypeError('transport.request deve ser uma função.');
+  if (!isValidListPrefix(listPrefix)) throw new TypeError('listPrefix inválido.');
   const web = path(webUrl);
   const api = `${web === '/' ? '' : web}/_api/web`;
-  const expected = EXTENSION_STORAGE_COLUMN;
+  const expected = Object.freeze({ ...EXTENSION_STORAGE_COLUMN, listTitle: `${listPrefix}${LIST_SUFFIXES.extensions}` });
   const listResponse = await transport.request(`${api}/lists/getbytitle('${expected.listTitle}')?$select=Id,Title`, { method: 'GET' }).catch((error) => error?.status === 404 ? null : Promise.reject(error));
   if (listResponse === null) return Object.freeze({ reason: 'list-missing' });
   if (!Number.isInteger(listResponse?.status) || listResponse.status < 200 || listResponse.status >= 300) fail('request-failed', Number.isInteger(listResponse.status) ? listResponse.status : undefined);

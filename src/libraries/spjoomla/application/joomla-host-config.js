@@ -1,10 +1,17 @@
 import { ValidationError } from '../core/contracts.js';
 import { packageBase, packagePath } from './package-path.js';
 import { extensionKey } from './extension-input.js';
-import { ROOT_ORDER_FIELD, rootsInInsertionOrder } from './root-order.js';
 
-/** Total approved roots, including revisions retained for rollback. */
-export const MAX_EXTENSION_ROOTS = 5;
+// Roots approved before the limit was removed may still carry this field.
+const LEGACY_ORDER_FIELD = 'includedSeq';
+
+/** Returns the root without the legacy insertion-order field; any other value of it is rejected. */
+export function withoutLegacyRootOrder(root) {
+  if (!root || typeof root !== 'object' || !Object.hasOwn(root, LEGACY_ORDER_FIELD)) return root;
+  const { [LEGACY_ORDER_FIELD]: order, ...rest } = root;
+  if (typeof order !== 'string' || !/^[1-9][0-9]*$/.test(order)) throw new ValidationError('Raiz de extensao nao aprovada para este site.');
+  return rest;
+}
 
 function object(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ValidationError('Configuracao de extensoes invalida.');
@@ -17,15 +24,13 @@ export function normalizeExtensionsConfig(input = {}, { webUrl } = {}) {
   const site = webUrl === '/' ? '/' : packageBase(webUrl);
   const roots = input.joomlaDiscoveryRoots ?? [];
   if (!Array.isArray(roots)) throw new ValidationError('Numero de raizes invalido.');
-  const canonicalRoots = new Map(rootsInInsertionOrder(roots).map(({ root, ordered, sequence }) => [root, ordered ? sequence.toString() : undefined]));
-  const normalized = roots.map(root => {
-    object(root);
-    const baseUrl = packageBase(root.baseUrl), sequence = canonicalRoots.get(root);
-    if (!/^[a-zA-Z0-9._-]+$/.test(root.id ?? '') || !baseUrl.startsWith(site) || root.immutable !== true || !/^[a-f0-9]{64}$/.test(root.inventoryHash ?? '') || (root.discover !== undefined && typeof root.discover !== 'boolean') || root[ROOT_ORDER_FIELD] !== undefined && sequence === undefined) throw new ValidationError('Raiz de extensao nao aprovada para este site.');
-    return { id: root.id, baseUrl, inventoryHash: root.inventoryHash, immutable: true, discover: root.discover !== false, ...(sequence !== undefined ? { [ROOT_ORDER_FIELD]: sequence } : {}) };
+  const normalized = roots.map(entry => {
+    const root = withoutLegacyRootOrder(object(entry));
+    const baseUrl = packageBase(root.baseUrl);
+    if (!/^[a-zA-Z0-9._-]+$/.test(root.id ?? '') || !baseUrl.startsWith(site) || root.immutable !== true || !/^[a-f0-9]{64}$/.test(root.inventoryHash ?? '') || (root.discover !== undefined && typeof root.discover !== 'boolean')) throw new ValidationError('Raiz de extensao nao aprovada para este site.');
+    return { id: root.id, baseUrl, inventoryHash: root.inventoryHash, immutable: true, discover: root.discover !== false };
   });
   if (new Set(normalized.map((root) => root.id)).size !== roots.length) throw new ValidationError('Identificador de raiz duplicado.');
-  if (new Set(normalized.filter(root => root[ROOT_ORDER_FIELD] !== undefined).map(root => root[ROOT_ORDER_FIELD])).size !== normalized.filter(root => root[ROOT_ORDER_FIELD] !== undefined).length) throw new ValidationError('Ordem de inclusao de raiz duplicada.');
   function asset(value, extension, directory) {
     if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')) throw new ValidationError('Recurso deve ser server-relative.');
     packagePath(value.slice(1));

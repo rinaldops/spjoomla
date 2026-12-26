@@ -36,7 +36,7 @@ const NATIVE_MODULE_IMPORTERS = Object.freeze({
   mod_search: () => import('../../../modules/mod_search/mod_search.js'),
   mod_menu: () => import('../../../modules/mod_menu/mod_menu.js'),
   mod_breadcrumbs: () => import('../../../modules/mod_breadcrumbs/mod_breadcrumbs.js'),
-  /* F2-b (docs/PLANO-PADRONIZACAO-NOMES.md §3.2): pacotes Referência V3 movidos
+  /* F2-b (docs/PLANO-PADRONIZACAO-NOMES.md §3.2): pacotes CAMAP V3 movidos
    * para src/modules — import sob demanda pela canônica. */
   mod_banner_hero: () => import('../../../modules/mod_banner_hero/mod_banner_hero.js'),
   mod_feature_band: () => import('../../../modules/mod_feature_band/mod_feature_band.js'),

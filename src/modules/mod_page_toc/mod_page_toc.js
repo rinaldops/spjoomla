@@ -1,5 +1,5 @@
 /*
- * Extensao `Module` - "Nesta pagina" (Referência V3).
+ * Extensao `Module` - "Nesta pagina" (CAMAP V3).
  *
  * Coluna lateral de sumario ("Nesta pagina") pedida pelo usuario no aceite
  * visual da 0.20.17, item 7: a pagina 02 Institucional precisa de uma coluna

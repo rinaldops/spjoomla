@@ -21,6 +21,7 @@
  */
 import { ValidationError, ownDataValue } from '../core/contracts.js';
 import { createConfig } from '../core/config.js';
+import { LEGACY_LIST_PREFIX, assertListPrefix } from '../infrastructure/spmiddle-schemas.js';
 import {
   BUILTIN_MODULE_KEYS, NATIVE_PLUGIN_URLS, extensionKey, sameSiteModuleUrl, enabledValue, jsonObject,
   templatePositions, templateStyles, isWellFormedPositionName, NATIVE_COMPONENT_KEYS, COMPONENT_ELEMENT_PATTERN
@@ -630,12 +631,12 @@ function normalizeModuleInstanceInput(input = {}, { partial }) {
   return result;
 }
 
-const SITE_CONFIG_TITLE = 'MiniJoomlaSiteConfig';
+const SITE_CONFIG_SUFFIX = 'SiteConfig';
 const INITIAL_SITE_FIELDS = Object.freeze(['siteName', 'siteDescription', 'timezone', 'language', 'pageSize', 'templateKey', 'homeView', 'homeCategory', 'offline', 'offlineMessage']);
 const initialSiteFields = (input) => Object.fromEntries(INITIAL_SITE_FIELDS.map((field) => [field, ownDataValue(input, field)]).filter(([, value]) => value !== undefined));
 
-function normalizeSiteConfigInput(input = {}, { homeView, definitionsByKey } = {}) {
-  const result = { title: SITE_CONFIG_TITLE };
+function normalizeSiteConfigInput(input = {}, { homeView, definitionsByKey, siteConfigTitle = `${LEGACY_LIST_PREFIX}${SITE_CONFIG_SUFFIX}` } = {}) {
+  const result = { title: siteConfigTitle };
   if (input.siteName !== undefined) result.siteName = optionalText(input.siteName);
   if (input.templateKey !== undefined) result.templateKey = optionalText(input.templateKey);
   if (input.siteDescription !== undefined) result.siteDescription = optionalText(input.siteDescription);
@@ -906,7 +907,9 @@ async function snapshots(crud, rows) {
   return result;
 }
 
-export function createAdminService(repositories, { pluginManager, initialSiteConfig, moduleLayoutColumn, articleVersionsPort } = {}) {
+export function createAdminService(repositories, { pluginManager, initialSiteConfig, moduleLayoutColumn, articleVersionsPort, listPrefix = LEGACY_LIST_PREFIX } = {}) {
+  // Title of the single SiteConfig row follows the installed prefix (legacy: MiniJoomla).
+  const siteConfigTitle = `${assertListPrefix(listPrefix)}${SITE_CONFIG_SUFFIX}`;
   if (pluginManager && (typeof pluginManager.beforeSave !== 'function' || typeof pluginManager.afterSave !== 'function')) {
     throw new TypeError('pluginManager deve expor beforeSave e afterSave.');
   }
@@ -934,7 +937,7 @@ export function createAdminService(repositories, { pluginManager, initialSiteCon
   }
   // Pure host metadata: never a row, never an ETag, never a write on mount.
   const initialDefaults = initialSiteConfig === undefined ? undefined : Object.freeze(initialSiteFields(normalizeSiteConfigInput(
-    initialSiteFields(createConfig({ offline: false, offlineMessage: '', ...initialSiteFields(initialSiteConfig) }))
+    initialSiteFields(createConfig({ offline: false, offlineMessage: '', ...initialSiteFields(initialSiteConfig) })), { siteConfigTitle }
   )));
   const articleRows = async () => (repositories.articles ? listAll(requireRepository(repositories, 'articles')) : []);
   const categoryRows = async () => (repositories.categories ? listAll(requireRepository(repositories, 'categories')) : []);
@@ -1867,7 +1870,7 @@ export function createAdminService(repositories, { pluginManager, initialSiteCon
         const definitionsByKey = input.templateStylesJson === undefined ? undefined : Object.fromEntries((repositories.templates
           ? await listAll(requireRepository(repositories, 'templates')) : []).filter((row) => !BUILTIN_TEMPLATES.includes(row.key))
           .map((row) => [row.key, readTemplateMetadata(row).definitions]));
-        const normalized = { ...(!record ? initialDefaults : undefined), ...normalizeSiteConfigInput(operationalInput, { homeView: record?.homeView ?? initialDefaults?.homeView, definitionsByKey }) };
+        const normalized = { ...(!record ? initialDefaults : undefined), ...normalizeSiteConfigInput(operationalInput, { homeView: record?.homeView ?? initialDefaults?.homeView, definitionsByKey, siteConfigTitle }) };
         if (input.homeView !== undefined || input.homeCategory !== undefined) createConfig({
           homeView: normalized.homeView ?? record?.homeView ?? initialDefaults?.homeView,
           homeCategory: normalized.homeCategory ?? record?.homeCategory ?? initialDefaults?.homeCategory

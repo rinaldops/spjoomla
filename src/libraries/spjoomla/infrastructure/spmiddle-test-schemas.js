@@ -3,7 +3,7 @@
  *
  * Variantes com nome de lista claramente marcado como teste
  * (`TesteSPJoomla*`), usadas apenas para o fluxo de provisionamento
- * `inspect -> apply -> verify` contra o site de teste técnico
+ * `inspect -> apply -> verify` contra o site de teste técnico corporativo
  * autorizado (`/sites/example`), nunca contra uma lista de produção.
  *
  * Mesmos campos de `src/libraries/spjoomla/infrastructure/spmiddle-schemas.js` (produção),

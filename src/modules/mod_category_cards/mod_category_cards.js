@@ -1,5 +1,5 @@
 /*
- * Extensão `Module` — "Cards de categoria" (Referência V3).
+ * Extensão `Module` — "Cards de categoria" (CAMAP V3).
  *
  * Resolve a dúvida levantada pelo usuário em 14/11/2026: Gerências e
  * Agenda/Avisos usavam instâncias `custom-html` com HTML fixo, exigindo

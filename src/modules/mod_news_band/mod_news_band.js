@@ -124,7 +124,7 @@ function parseLimit(value, fallback) {
   return Math.min(limit, MAX_ITEMS);
 }
 
-/* O alias real pode conter espaços e `%` ("integração  equipes  Região"),
+/* O alias real pode conter espaços e `%` ("integração  equipes  Vitória"),
  * então cada segmento é codificado separadamente para o link do host. */
 function articleLink(alias) {
   const clean = String(alias ?? '').trim();

@@ -33,87 +33,6 @@ import { withErrorTranslation } from '../infrastructure/spmiddle-error-translati
 import { createSPMiddleAdapter } from '../infrastructure/spmiddle-adapter.js';
 import { createContentService } from '../application/content-service.js';
 import { createConfig } from '../core/config.js';
-import { createJoomlaDiscoveryService } from '../application/joomla-discovery.js';
-import { createRootReplacementJournal, createMemoryInstallationStorage, createSharePointRootReplacementJournal } from '../infrastructure/installation-journal.js';
-import { createExtensionRootsService } from '../application/extension-roots-service.js';
-
-export function attachAdminRootsService({ rootsRuntime, activeUsage } = {}) {
-  if (!rootsRuntime?.port || !activeUsage) return null;
-  // One shared port/diary container keeps the read path from creating a
-  // distinct roots policy when the admin catalogue is attached.
-  rootsRuntime.service ??= createExtensionRootsService({ port: rootsRuntime.port, activeUsage, journal: rootsRuntime.journal });
-  return rootsRuntime.service;
-}
-
-export function createConfiguredRootsService({ port, webUrl, activeUsage, storage: suppliedStorage, libraryPath, mutationTransportFactory, useMemoryJournal = false } = {}) {
-  if (!port) return null;
-  let journal;
-  if (useMemoryJournal) journal = createRootReplacementJournal({ storage: suppliedStorage ?? createMemoryInstallationStorage(), webUrl });
-  else if (port.transport && mutationTransportFactory && libraryPath) journal = createSharePointRootReplacementJournal({ transport: port.transport, webUrl, libraryPath, mutationTransportFactory });
-  // Cross-session recovery requires durable SharePoint storage; no silent
-  // session-local fallback is presented as a durable production journal.
-  return createExtensionRootsService({ port, activeUsage, journal });
-}
-
-export async function reconcileRootActiveUsage({ admin, fileClientFactory, webUrl }, { before, after, evicted } = {}) {
-  const rows = await admin.extensions.list();
-  const active = [];
-  for (const listed of rows) {
-    const summary = !listed.manifestJson || !listed.etag ? await admin.extensions.get(listed.id) : listed;
-    if (!summary) continue;
-    let manifest;
-    try { manifest = JSON.parse(summary.manifestJson ?? '{}'); } catch { throw new Error(`Registro instalado inválido para a extensão ${summary.key}.`); }
-    const metadata = manifest.spJoomla;
-    const previousId = metadata?.previousRevision?.manifest?.spJoomla?.rootId;
-    if ((metadata?.rootId && evicted.some(root => root.id === metadata.rootId))
-      || (previousId && evicted.some(root => root.id === previousId))) active.push({ summary, manifest });
-  }
-  if (!active.length) return { configuration: after, deferred: [] };
-  if (typeof fileClientFactory !== 'function') throw new Error(`Raiz ${evicted[0].id} em uso pela extensão ${active[0].summary.key}; nenhuma raiz remanescente verificável.`);
-  const roots = after.joomlaDiscoveryRoots.map(root => ({ ...root, files: fileClientFactory({ webUrl, root }) })).filter(root => root.files && typeof root.files.listFolders === 'function' && typeof root.files.downloadFile === 'function');
-  const descriptors = new Map();
-  for (const root of roots) {
-    const discovery = createJoomlaDiscoveryService({ roots: [{ ...root, discover: true }] });
-    const report = await discovery.scanReport();
-    if (!report.complete) throw new Error('Inventário remanescente incompleto; uso ativo não pôde ser reconciliado.');
-    for (const candidate of report.entries) {
-      if (candidate.status !== 'ready') continue;
-      const descriptor = await discovery.verify(candidate);
-      descriptors.set(`${root.id}:${descriptor.key}`, { root, descriptor });
-    }
-  }
-  const deferred = [], next = structuredClone({ ...after, joomlaDiscoveryRoots: after.joomlaDiscoveryRoots.map(({ files: _files, ...root }) => root) });
-  for (const { summary, manifest } of active) {
-    const replacements = roots.filter(root => descriptors.has(`${root.id}:${summary.key}`));
-    if (replacements.length !== 1) throw new Error(`Raiz ${manifest.spJoomla.rootId} em uso pela extensão ${summary.key}; nenhuma raiz remanescente contém uma substituição inequívoca.`);
-    const root = replacements[0], { descriptor } = descriptors.get(`${root.id}:${summary.key}`);
-    const replacement = JSON.parse(descriptor.manifestJson), replacementMetadata = replacement.spJoomla;
-    if (descriptor.type !== summary.type || replacementMetadata.identity !== manifest.spJoomla?.identity && descriptor.identity !== manifest.spJoomla?.identity
-      || descriptor.version !== manifest.version || root.inventoryHash !== replacementMetadata.inventoryHash || replacementMetadata.inventoryHash !== manifest.spJoomla?.inventoryHash || replacementMetadata.fingerprint !== manifest.spJoomla?.fingerprint) throw new Error(`Raiz ${evicted[0].id} em uso pela extensão ${summary.key}; nenhuma raiz remanescente contém a mesma revisão aprovada da extensão ${summary.key}.`);
-    if (evicted.some(item => item.id === manifest.spJoomla.previousRevision?.manifest?.spJoomla?.rootId)) throw new Error(`Raiz ${evicted[0].id} em uso pela extensão ${summary.key} como revisão de rollback; nenhuma raiz remanescente redunda esse histórico.`);
-    replacement.spJoomla = {
-      ...replacement.spJoomla, rootId: root.id, inventoryHash: root.inventoryHash,
-      fingerprint: replacementMetadata.fingerprint, manifestPath: replacementMetadata.manifestPath ?? replacement.spJoomla?.manifestPath,
-      ...(manifest.spJoomla?.previousRevision ? { previousRevision: manifest.spJoomla.previousRevision } : {})
-    };
-    deferred.push({ id: summary.id, key: summary.key, etag: summary.etag, rootId: root.id, entryPointUrl: descriptor.entryPointUrl, manifestJson: JSON.stringify(replacement) });
-    const styles = descriptors.get(`${root.id}:${summary.key}`).descriptor.styles;
-    if (descriptor.type === 'Module') {
-      next.moduleStyles[summary.key] = styles;
-      next.moduleStyleRevisions[summary.key] ??= {};
-      next.moduleStyleRevisions[summary.key][summary.entryPointUrl] = styles;
-      next.moduleStyleRevisions[summary.key][descriptor.entryPointUrl] = styles;
-    }
-  }
-  return { configuration: next, deferred };
-}
-
-/** Export for focused in-memory tests; callers supply file access and commits. */
-export async function commitRootActiveUsage({ admin }, plan, { isCurrent, configurationETag } = {}) {
-  if (isCurrent && isCurrent() !== true) throw new Error('Operação de raízes cancelada.');
-  if (typeof configurationETag !== 'string' || !configurationETag) throw new Error('Recibo da configuração de raízes ausente para redirecionamento.');
-  return admin.extensions.update(plan.id, { entryPointUrl: plan.entryPointUrl, manifestJson: plan.manifestJson }, { etag: plan.etag, revisionSwap: true });
-}
 
 /*
  * `webUrl`: URL server-relative do site (ex.: "/sites/example").
@@ -140,10 +59,7 @@ export function createSPJoomlaSharePointApp({
   cacheMs,
   componentPorts = {},
   componentServiceConfig = {},
-  config = {},
-  rootJournalStorage,
-  extensionRootsPort,
-  rootReplacementJournal: suppliedRootReplacementJournal
+  config = {}
 } = {}) {
   const dataSources = createSPJoomlaDataSources({ webUrl, transportFactory, lists });
   const repositories = createSPJoomlaSPMiddleRepositories(dataSources, {
@@ -169,9 +85,5 @@ export function createSPJoomlaSharePointApp({
   const siteConfig = createConfig(config);
   const content = createContentService(adapter, siteConfig);
 
-  let rootReplacementJournal = null;
-  try { rootReplacementJournal = suppliedRootReplacementJournal ?? (rootJournalStorage ? createRootReplacementJournal({ storage: rootJournalStorage, webUrl }) : null); }
-  catch { /* Without durable storage, service rejects capacity replacement. */ }
-  const rootsRuntime = extensionRootsPort ? { port: extensionRootsPort, journal: rootReplacementJournal, service: null } : null;
-  return Object.freeze({ dataSources, repositories, adapter, content, config: siteConfig, componentPorts, componentServiceConfig, rootReplacementJournal, rootsRuntime });
+  return Object.freeze({ dataSources, repositories, adapter, content, config: siteConfig, componentPorts, componentServiceConfig });
 }

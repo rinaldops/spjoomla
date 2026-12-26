@@ -24,7 +24,7 @@ export const LEGACY_MODULE_KEYS = Object.freeze(Object.fromEntries([
   ['footer', 'mod_footer'],
   ['breadcrumbs', 'mod_breadcrumbs'],
   ['layout-row', 'mod_layout_row'],
-  /* F2-b (docs/PLANO-PADRONIZACAO-NOMES.md §3.2): pacotes Referência V3 movidos
+  /* F2-b (docs/PLANO-PADRONIZACAO-NOMES.md §3.2): pacotes CAMAP V3 movidos
    * para src/modules — a chave antiga instalada (persistida nas
    * instâncias/registros) continua válida, canonizando na fronteira. */
   ['camap-v3-hero', 'mod_banner_hero'],

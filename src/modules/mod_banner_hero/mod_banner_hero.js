@@ -1,5 +1,5 @@
 /*
- * Extensão `Module` — "Hero" (Referência V3).
+ * Extensão `Module` — "Hero" (CAMAP V3).
  *
  * Correção de arquitetura (14/11/2026): uma rodada anterior transformou o
  * Hero em parâmetro FIXO do template (`heroLine1..4` em

@@ -1,5 +1,5 @@
 /*
- * Extensão `Module` — "Missão" (Referência V3).
+ * Extensão `Module` — "Missão" (CAMAP V3).
  *
  * Correção de arquitetura (14/11/2026): a rodada anterior transformou a
  * Missão em parâmetro FIXO do template (`missionLabel`/`missionQuote`),

@@ -67,7 +67,6 @@ import { createAtomicExtensionKeyGuard } from '../src/libraries/spjoomla/infrast
 import { assertJoomlaPackageAssets } from '../src/libraries/spjoomla/application/joomla-package-assets.js';
 import { createSharePointBrowserBridge } from './sharepoint-package-transport.mjs';
 import { applyComponentTypeMigration, assertComponentTypeMigrationConfirmed, hasComponentTypeConfirmation, inspectComponentTypeMigration } from './component-type-migration.js';
-import { planDeployRootCapacity } from './deploy-root-capacity.js';
 
 const PROJECT = resolve(fileURLToPath(import.meta.url), '..', '..');
 const MODERN_SCRIPT_EDITOR = '3a328f0a-99c4-4b28-95ab-fe0847f657a3';
@@ -121,9 +120,6 @@ if (!/^\d+\.\d+\.\d+$/.test(version ?? '') || !web?.startsWith('/') || !session 
 const extensionFiles = argv.flatMap((arg, index) => arg === '--extensions-config' ? [argv[index + 1]] : []);
 if (extensionFiles.some((file) => !file || file.startsWith('--'))) throw new TypeError('--extensions-config requer caminho JSON local.');
 const extensionConfig = extensionFiles.length ? mergeExtensionsConfigs(extensionFiles.map((file) => JSON.parse(readFileSync(resolve(file), 'utf8'))), { webUrl: web }) : {};
-const rootCapacityPlan = planDeployRootCapacity(extensionConfig, { allowNewInstall: extensionFiles.length > 0, webUrl: web });
-if (rootCapacityPlan.excluded?.length) console.warn(`Plano novo com capacidade: ${rootCapacityPlan.excluded.length} pacotes locais não aprovados/fisicamente copiados pelo site; raízes excluídas da seleção antes de qualquer escrita.`);
-const deployExtensionConfig = rootCapacityPlan.configuration;
 const assets = `${web}/SiteAssets/spjoomla`;
 const release = `${assets}/releases/${version}`;
 const output = join(PROJECT, 'tmp', 'deploy', version);
@@ -282,7 +278,7 @@ async function migrateComponentTypeChoice(initialProbe) {
 
 // Published packages must already exist and match the pinned bytes before any write.
 async function verifyExtensionPackages() {
-  for (const root of deployExtensionConfig.joomlaDiscoveryRoots ?? []) {
+  for (const root of extensionConfig.joomlaDiscoveryRoots ?? []) {
     const client = createSharePointFileClient({ transport: createSharePointRestClient({ webUrl: web, fetchImpl: bridgeFetch }), libraryPath: root.baseUrl });
     const files = {
       listFolders: client.listFoldersAll,
@@ -310,7 +306,7 @@ async function verifyExtensionPackages() {
     if (!report.complete || !report.entries.length || report.entries.some((entry) => entry.error)) throw new Error(`Preflight XML falhou: ${root.id}.`);
     const descriptors = [];
     for (const candidate of report.entries) descriptors.push(await service.verify(candidate));
-    assertJoomlaPackageAssets(deployExtensionConfig, descriptors);
+    assertJoomlaPackageAssets(extensionConfig, descriptors);
     console.log(`pacote XML verificado sem executar codigo: ${root.id}`);
   }
 }
@@ -363,7 +359,7 @@ function buildStage(lists) {
   execFileSync(process.execPath, ['scripts/stage-release.js', '--version', version, '--output', stage, '--target', 'all'], { cwd: PROJECT, stdio: 'inherit' });
   const root = join(PROJECT, stage);
   const host = readFileSync(join(PROJECT, 'host-adapters', 'modern-script-editor', 'host.js'), 'utf8')
-    .replace('/* SPJOOMLA_CONFIG */ null', () => JSON.stringify({ webUrl: web, libraryPath: assets, lists, ...deployExtensionConfig }));
+    .replace('/* SPJOOMLA_CONFIG */ null', () => JSON.stringify({ webUrl: web, libraryPath: assets, lists, ...extensionConfig }));
   if (host.includes('/* SPJOOMLA_CONFIG */ null')) throw new Error('Host com configuração não substituída.');
   mkdirSync(join(root, 'host'), { recursive: true });
   writeFileSync(join(root, 'host', 'host.js'), host);
@@ -517,9 +513,8 @@ if (!flag('skip-provision')) await provision();
 await provisionModuleLayoutColumn();
 await migrateComponentTypeChoice(componentTypePreview);
 const lists = await listMap();
-if (deployExtensionConfig.joomlaDiscoveryRoots?.length && !await createAtomicExtensionKeyGuard({ transport: createSharePointRestClient({ webUrl: web, fetchImpl: bridgeFetch }), webUrl: web, listId: lists.extensions?.listId })()) throw new Error('Ativacao XML bloqueada: Key precisa de Indexed e EnforceUniqueValues reais no catalogo. Nenhuma pagina foi alterada.');
+if (extensionConfig.joomlaDiscoveryRoots?.length && !await createAtomicExtensionKeyGuard({ transport: createSharePointRestClient({ webUrl: web, fetchImpl: bridgeFetch }), webUrl: web, listId: lists.extensions?.listId })()) throw new Error('Ativacao XML bloqueada: Key precisa de Indexed e EnforceUniqueValues reais no catalogo. Nenhuma pagina foi alterada.');
 writeFileSync(join(output, 'lists.json'), JSON.stringify(lists, null, 2));
-if (rootCapacityPlan.excluded?.length) writeFileSync(join(output, 'root-capacity-plan.json'), JSON.stringify(rootCapacityPlan, null, 2));
    const files = buildStage(lists);
   if (flag('activate-existing')) {
   // Ativação de release já enviada: nada é gravado na release. O readback

@@ -199,7 +199,7 @@ function heightCss(height) {
   // Alturas em %/vh/calc vão para o contêiner; px limita a linha do card.
   if (valid.endsWith('px')) return { container: '', card: valid };
   // 0.2.1: `%` não vai ao contêiner. Dentro das posições do template a referência é a linha inteira, e `height:100%`
-  // esticava o módulo (medido em um site real: 2410 px para 950 px de conteúdo, espaço vazio antes do módulo seguinte).
+  // esticava o módulo (medido no camap-agp: 2410 px para 950 px de conteúdo, espaço vazio antes do módulo seguinte).
   if (valid.endsWith('%')) return { container: '', card: '' };
   return { container: `height:${valid}`, card: '' };
 }

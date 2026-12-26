@@ -17,8 +17,8 @@ export function renderInstalledExtensionsTable(rows, { snapshots, link }) {
     const snapshot = snapshots.get(row.uid);
     const action = row.core ? '<span class="admin-badge">Nativo</span>' : snapshot
       ? `<button type="button" class="admin-btn admin-btn-ghost" data-ext-action="toggle" data-ext-id="${esc(row.uid)}" aria-label="${snapshot.enabled !== false ? 'Desabilitar' : 'Habilitar'} ${esc(row.title)}">${stateIcon(snapshot.enabled !== false ? 'published' : 'unpublished', snapshot.enabled !== false ? 'Habilitado' : 'Desabilitado')}<span>${snapshot.enabled !== false ? 'Desabilitar' : 'Habilitar'}</span></button>` : '';
-    const uninstall = !row.core && !row.native && row.domain === 'extensions' && typeof link === 'function'
-      ? `<a class="admin-btn admin-btn-danger" href="${esc(link('/installer/uninstall', { id: row.id }))}">Desinstalar</a>` : '';
+    const uninstall = !row.core && !row.native && typeof link === 'function' && ['extensions', 'templates'].includes(row.domain)
+      ? `<a class="admin-btn admin-btn-danger" href="${esc(link('/installer/uninstall', row.domain === 'templates' ? { id: row.id, domain: 'templates' } : { id: row.id }))}">Desinstalar</a>` : '';
     let contextual = '';
     if (typeof link === 'function') {
       const element = row.kind === 'Component' && snapshot ? componentDefinitionsFromManifest(snapshot).element : '';

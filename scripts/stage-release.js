@@ -178,7 +178,7 @@ function spmiddleEscape(specifier) {
 
 function references(text, name) {
   if (/\.(?:m?js)$/.test(name)) {
-    if (/releases\/\d+\.\d+\.\d+\//.test(text)) throw new Error(`Referência hardcoded a outra release: ${name}`);
+    if (/releases\/\d+\.\d+\.\d+\//.test(text.replace(/\.\.\/spmiddle\/releases\/\d+\.\d+\.\d+\/packages\//g, ''))) throw new Error(`Referência hardcoded a outra release: ${name}`);
     return jsReferences(text, name);
   }
   return name.endsWith('.css') ? cssReferences(text) : [];
@@ -188,10 +188,14 @@ function references(text, name) {
  * Build entirely offline. Source overrides exist only for fixtures under this
  * project's tmp; they cannot grant access to arbitrary filesystem roots.
  */
-export function stageRelease({ version, output, target = 'all', sourceRoot: sourceOption, spmiddleRoot: packageOption } = {}) {
+export function stageRelease({ version, output, target = 'all', sourceRoot: sourceOption, spmiddleRoot: packageOption, sharedSpmiddle } = {}) {
   if (typeof version !== 'string' || !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(version)) throw new Error('Versão inválida; esperado X.Y.Z sem zeros à esquerda.');
   if (!['all', 'site', 'core'].includes(target)) throw new Error('--target inválido; esperado all, site ou core.');
   const coreTarget = target === 'core';
+  // Modo compartilhado: o SPMIDDLE não é copiado para a release; os imports
+  // apontam para a release irmã SiteAssets/spmiddle/releases/<versão>/packages.
+  if (sharedSpmiddle !== undefined && (coreTarget || !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(sharedSpmiddle?.version ?? ''))) throw new Error('sharedSpmiddle exige { version: X.Y.Z } e não vale para o target core.');
+  const sharedPrefix = sharedSpmiddle ? `../../../spmiddle/releases/${sharedSpmiddle.version}/packages/` : null;
   if (typeof output !== 'string' || !output.trim()) throw new Error('--output é obrigatório.');
   const destination = resolve(PROJECT, output);
   assertWithin(TMP, destination);
@@ -296,7 +300,7 @@ export function stageRelease({ version, output, target = 'all', sourceRoot: sour
     }
   }
   // Host-injected file clients must also be available without the development tree.
-  if (src === SOURCE && target === 'all') enqueue(join(packages, 'sharepoint-files', 'src', 'index.js'), 'libraries/vendor/spmiddle/sharepoint-files/src/index.js');
+  if (src === SOURCE && target === 'all') enqueue(join(packages, 'sharepoint-files', 'src', 'index.js'), `${sharedPrefix ?? 'libraries/vendor/spmiddle/'}sharepoint-files/src/index.js`);
   // Sample Data is an explicit administrative feature. The core includes its
   // injectable service/view, while all includes the approved dataset/assets.
   if (src === SOURCE && target === 'all') enqueue(join(src, 'plugins/sampledata/blog/blog.js'), 'plugins/sampledata/blog/blog.js');
@@ -315,7 +319,7 @@ export function stageRelease({ version, output, target = 'all', sourceRoot: sour
         if (coreTarget) throw new Error(`Dependência fora da raiz autossuficiente do target core: ${source} -> ${ref.value}`);
         assertWithin(packages, dependency);
         if (!/^[^/]+\/src\//.test(slash(relative(packages, dependency)))) throw new Error(`Dependência fora de packages/*/src: ${dependency}`);
-        dependencyTarget = `libraries/vendor/spmiddle/${slash(relative(packages, dependency))}`;
+        dependencyTarget = `${sharedPrefix ?? 'libraries/vendor/spmiddle/'}${slash(relative(packages, dependency))}`;
       }
       if (coreTarget && ref.directory && (/^(?:libraries\/spjoomla\/composition\/|media\/vendor\/)/i.test(dependencyTarget)
         || (dependencyTarget.startsWith('libraries/vendor/') && ![...CORE_VENDOR_FILES].some((path) => path.startsWith(dependencyTarget))))) {
@@ -353,6 +357,15 @@ export function stageRelease({ version, output, target = 'all', sourceRoot: sour
     }
     for (const edit of edits.sort((a, b) => b.start - a.start)) rewritten = rewritten.slice(0, edit.start) + edit.replacement + rewritten.slice(edit.end);
     if (edits.length) files.set(target, Buffer.from(rewritten));
+  }
+  // Arquivos do SPMIDDLE compartilhado foram lidos e validados, mas ficam fora da release.
+  const sharedFiles = new Set();
+  if (sharedPrefix) {
+    for (const name of [...files.keys()]) {
+      if (!name.startsWith(sharedPrefix)) continue;
+      sharedFiles.add(name.slice(sharedPrefix.length));
+      files.delete(name);
+    }
   }
   if (target === 'site' && [...files.keys()].some((path) => path.startsWith('administrator/') || path.startsWith('media/vendor/tinymce/') || path === 'libraries/spjoomla/composition/createSPJoomlaAdminApp.js')) {
     throw new Error('O target site não pode depender do painel/editor administrativo.');
@@ -504,8 +517,12 @@ ${Object.entries(available).map(([key, path]) => `    ${key}: await import('./${
   for (const [name, data] of files) {
     for (const ref of references(data.toString('utf8'), name)) {
       const target = localPath(join(destination, name), ref.value);
-      assertWithin(destination, target);
       const targetName = slash(relative(destination, target));
+      if (sharedPrefix && targetName.startsWith(sharedPrefix)) {
+        if (!sharedFiles.has(targetName.slice(sharedPrefix.length))) throw new Error(`Import/asset ausente no SPMIDDLE compartilhado: ${name} -> ${ref.value}`);
+        continue;
+      }
+      assertWithin(destination, target);
       const found = ref.directory ? [...files.keys()].some((path) => !targetName || path.startsWith(`${targetName}/`)) : files.has(targetName);
       if (!found) throw new Error(`Import/asset ausente na release: ${name} -> ${ref.value}`);
     }
@@ -520,7 +537,8 @@ ${Object.entries(available).map(([key, path]) => `    ${key}: await import('./${
   }
   const manifest = {
     version, target, algorithm: 'sha256',
-    files: [...files].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([path, data]) => ({ path, bytes: data.length, sha256: sha256(data) }))
+    files: [...files].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([path, data]) => ({ path, bytes: data.length, sha256: sha256(data) })),
+    ...(sharedPrefix ? { externalDependencies: { spmiddle: { version: sharedSpmiddle.version, root: `spmiddle/releases/${sharedSpmiddle.version}`, files: [...sharedFiles].sort().map((path) => `packages/${path}`) } } } : {})
   };
   // mkdir without recursive is the final exclusive reservation, even in a race.
   mkdirSync(dirname(destination), { recursive: true });

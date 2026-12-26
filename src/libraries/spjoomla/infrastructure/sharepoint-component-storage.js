@@ -11,7 +11,7 @@
  * (nextLink validado contra a MESMA raiz), erros de transporte PROPAGAM
  * (fail-closed, a UI decide a mensagem).
  */
-import { SPJOOMLA_SCHEMAS } from './spmiddle-schemas.js';
+import { LEGACY_LIST_PREFIX, createSPJoomlaSchemas, isValidListPrefix } from './spmiddle-schemas.js';
 
 const FIELD_SELECT = 'InternalName,Title,TypeAsString,Required,Indexed,EnforceUniqueValues,Choices,DefaultValue';
 const LIST_SELECT = 'Id,Title,BaseTemplate,ItemCount';
@@ -120,7 +120,10 @@ function nextPath(value, original) {
  * cliente cujo fetch chama writeGuard sincronamente antes do despacho
  * real e repassa o AbortSignal. Transporte comum só permite leitura.
  */
-export function createSharePointComponentStoragePort({ transport, webUrl, mutationTransportFactory } = {}) {
+export function createSharePointComponentStoragePort({ transport, webUrl, mutationTransportFactory, listPrefix = LEGACY_LIST_PREFIX } = {}) {
+  if (!isValidListPrefix(listPrefix)) throw new TypeError('listPrefix inválido.');
+  // Reserved internal lists: the eight of the installed prefix (legacy default: MiniJoomla).
+  const internalTitles = new Set(Object.values(createSPJoomlaSchemas(listPrefix)).map(schema => schema.displayName));
   if (!transport || typeof transport.request !== 'function') throw new TypeError('transport.request deve ser uma função.');
   if (mutationTransportFactory !== undefined && typeof mutationTransportFactory !== 'function') throw new TypeError('mutationTransportFactory deve ser uma função.');
   const web = webPath(webUrl);
@@ -408,7 +411,7 @@ export function createSharePointComponentStoragePort({ transport, webUrl, mutati
   async function listRegistry({ excludeTitles = [], signal, isCurrent } = {}) {
     const op = operation({ isCurrent, signal });
     // A leitura é paginada e completa: nenhuma adoção, apenas opções.
-    const internal = new Set([...Object.values(SPJOOMLA_SCHEMAS).map(schema => schema.displayName), 'MiniJoomlaExtensions', 'MiniJoomlaModuleInstances']);
+    const internal = internalTitles;
     const root = `${api}/lists`;
     const results = [];
     const visited = new Set();

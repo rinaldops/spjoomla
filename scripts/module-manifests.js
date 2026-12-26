@@ -25,7 +25,7 @@ function field(definition) {
     : `        <field${attributes} />`;
 }
 
-/* Módulos nativos de arquivo único (F2-b: pacotes Referência V3 movidos) não têm
+/* Módulos nativos de arquivo único (F2-b: pacotes CAMAP V3 movidos) não têm
  * pasta tmpl/ — o render vive no próprio mod_<n>.js. Os 17 originais mantêm
  * o par js+tmpl (verificação abaixo e <folder>tmpl</folder> no manifesto
  * gerado); para os single-file o manifesto declara só o entrypoint. */

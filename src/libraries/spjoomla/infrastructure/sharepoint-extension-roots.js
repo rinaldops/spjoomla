@@ -218,7 +218,7 @@ export function createSharePointExtensionRootsPort({ transport, webUrl, libraryP
         const descriptor = await discovery.verify(candidate, { signal: op.signal });
         op.check();
          descriptors.push(descriptor);
-        if (descriptor.type === 'Component') continue;
+        if (descriptor.type === 'Component' || descriptor.type === 'Template') continue;
          moduleStyles[descriptor.key] = [...descriptor.styles];
         moduleStyleRevisions[descriptor.key] = { [descriptor.entryPointUrl]: moduleStyles[descriptor.key] };
       }
@@ -228,27 +228,5 @@ export function createSharePointExtensionRootsPort({ transport, webUrl, libraryP
       return jsonData({ ...value, ...config });
     } catch (error) { op.check(); fail('package-unverified', error?.status); }
   }
-  async function recycleRoot(root, options = {}) {
-    const op = operation(options);
-    if (!root || typeof root.id !== 'string' || !/^[a-zA-Z0-9._-]+$/.test(root.id) || !/^[a-f0-9]{64}$/.test(root.inventoryHash ?? '') || root.immutable !== true) fail('invalid-package-root');
-    const folderPath = path(typeof root.baseUrl === 'string' ? root.baseUrl.replace(/\/$/, '') : root.baseUrl);
-    const assets = `${ctx.webUrl === '/' ? '' : ctx.webUrl}/SiteAssets/`;
-    // Only a strict child package folder is recyclable. The host configuration
-    // library, all lists and all document libraries remain out of scope.
-    if (!folderPath.startsWith(assets) || folderPath === assets || folderPath === ctx.libraryPath || folderPath === configPath || ctx.libraryPath.startsWith(`${folderPath}/`)) fail('invalid-package-root');
-    const before = await readConfiguration(op);
-    if (before.configuration === null || before.etag === null) fail('package-root-conflict');
-    if (before.etag !== options.expectedETag) fail('concurrency-conflict', 412);
-    if (before.configuration.joomlaDiscoveryRoots.find(item => item.id === root.id)?.baseUrl.replace(/\/$/, '') !== folderPath) fail('package-root-conflict');
-    const folderUrl = `${api}/GetFolderByServerRelativePath(decodedurl='${quote(folderPath)}')`;
-    const folder = entity(await request(`${folderUrl}?$select=Exists,ServerRelativeUrl`, { method: 'GET' }, false, op));
-    if (folder?.Exists !== true || folder.ServerRelativeUrl !== folderPath) fail('package-folder-unavailable');
-    const current = await readConfiguration(op);
-    if (current.etag !== before.etag || canonical(current) !== canonical(before)) fail('concurrency-conflict', 412);
-    await request(`${folderUrl}/Recycle()`, { method: 'POST' }, false, op);
-    const absent = await request(`${folderUrl}?$select=Exists,ServerRelativeUrl`, { method: 'GET' }, true, op);
-    if (absent) fail('package-folder-recycle-unverified');
-    return jsonData({ rootId: root.id, path: folderPath, recycled: true, verifiedAbsent: true, configurationETag: before.etag });
-  }
-  return Object.freeze({ ...ctx, transport, read, write, verifyPackage, recycleRoot });
+  return Object.freeze({ ...ctx, transport, read, write, verifyPackage });
 }

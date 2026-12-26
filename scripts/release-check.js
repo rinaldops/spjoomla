@@ -7,7 +7,7 @@ const PROJECT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 // Offline structural gate, deliberately NOT a publication or privacy approval.
 export function checkProjectRelease({ root = PROJECT } = {}) {
-  const required = ['package.json', 'README.md', 'LICENSE.md', 'src', 'scripts', 'examples', 'docs', 'docs/licenses/GPL-2.0.txt', 'docs/THIRD-PARTY-NOTICES.md'];
+  const required = ['package.json', 'README.md', 'LICENSE.md', 'src', 'tests', 'scripts', 'examples', 'docs', 'docs/licenses/GPL-2.0.txt', 'docs/THIRD-PARTY-NOTICES.md'];
   const missing = required.filter((entry) => !existsSync(join(root, entry)));
   if (missing.length) throw new Error(`Arquivos obrigatórios ausentes: ${missing.join(', ')}`);
   const metadata = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));

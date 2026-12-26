@@ -97,6 +97,7 @@ body{margin:0;background:var(--atum-bg-light)}
 .admin-btn-success:hover,.admin-btn-success:focus-visible{background:var(--atum-success);color:#fff;border-color:var(--atum-success)}
 .admin-btn-danger{color:var(--atum-danger)}
 .admin-btn-danger:hover,.admin-btn-danger:focus-visible{background:var(--atum-danger);color:#fff;border-color:var(--atum-danger)}
+.admin-danger-zone{border:2px solid var(--atum-danger);padding:1rem 1.25rem;margin-block:1rem}.admin-danger-zone>h2{color:var(--atum-danger)}
 .admin-btn-ghost{color:var(--atum-link)}
 .admin-btn-ghost:hover,.admin-btn-ghost:focus-visible{background:var(--atum-gray-100);color:var(--atum-link-dark);border-color:var(--atum-gray-400)}
 

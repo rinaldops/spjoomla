@@ -1,4 +1,12 @@
+import { BUILTIN_TEMPLATES } from './template-styles.js';
+
 const strongETag = value => typeof value === 'string' && /^"[^"\u0000-\u001f\u007f]{1,200}"$/.test(value);
+const DOMAINS = Object.freeze(['extensions', 'templates']);
+// Template journals live in a reserved namespace of the shared journal folder.
+// Extension keys with this prefix are blocked, since SharePoint file names are case-insensitive.
+const TEMPLATE_JOURNAL_PREFIX = 'template.';
+const JOURNAL_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+const journalKeyFor = (domain, key) => domain === 'templates' ? `${TEMPLATE_JOURNAL_PREFIX}${key}` : key;
 const canonical = value => Array.isArray(value) ? `[${value.map(canonical).join(',')}]` : value && typeof value === 'object' ? `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}` : JSON.stringify(value);
 const fail = reason => { throw Object.assign(new Error('Extension uninstall could not be verified or completed.'), { reason }); };
 const STORE_LOCKS = new WeakSet();
@@ -53,6 +61,8 @@ const proofFields = ['componentKey', 'resourceKey', 'listId', 'kind', 'title', '
  * Port mutations must guard real dispatch and disable retries. Ownership read(key)
  * returns {receipts:[creationProof]}; optional remove(key, options) cleans up
  * only after independently verified absence. Plans contain counts/hashes, not items.
+ * `domain` selects the catalog being uninstalled: 'extensions' (default) or
+ * 'templates'; a plan is bound to its domain by the fingerprint.
  */
 export function createExtensionUninstallService({ admin, repositories = {}, roots, uninstallPort, ownershipStore, journalStoreFor, libraryPath } = {}) {
   let busy = false;
@@ -99,13 +109,49 @@ export function createExtensionUninstallService({ admin, repositories = {}, root
     const revisions = [manifest.spJoomla, manifest.spJoomla?.previousRevision?.manifest?.spJoomla];
     return inside(row.entryPointUrl, root.baseUrl) || revisions.some(meta => meta && (meta.rootId === root.id || inside(meta.previousRevision?.entryPointUrl, root.baseUrl))) || canonical(manifest).includes(root.baseUrl);
   }
-  async function build(extensionId, ctx) {
+  async function planRoots(subject, sharing, ctx, blockers) {
+    const packageRoots = { removable: [], retained: [] };
+    let rootsConfig;
+    try { rootsConfig = await rootView(ctx); } catch (error) { if (error.reason === 'stale-operation') throw error; blockers.push({ reason: 'roots-unknown' }); rootsConfig = null; }
+    if (rootsConfig) {
+      for (const root of rootsConfig.configuration.joomlaDiscoveryRoots) {
+        if (!references(subject, root)) continue;
+        const identity = pick(root, ['id', 'baseUrl', 'inventoryHash', 'immutable', 'discover']);
+        const sharedBy = sharing.filter(row => references(row, root)).map(row => ({ id: row.id, key: row.key }));
+        if (sharedBy.length) { packageRoots.retained.push({ ...identity, reason: 'shared', sharedBy: sorted(sharedBy) }); continue; }
+        if (!libraryPath || inside(libraryPath, root.baseUrl) || !/^[a-f0-9]{64}$/.test(root.inventoryHash ?? '') || root.immutable === false) { packageRoots.retained.push({ ...identity, reason: 'unproven-package' }); continue; }
+        try {
+          const report = await ctx.call(() => uninstallPort.inspectPackage(identity, { isCurrent: ctx.guard }));
+          const evidence = pick(report, ['metadata', 'files', 'folders']);
+          packageRoots.removable.push({ ...identity, fingerprint: await ctx.call(() => hash(evidence)), fileCount: report.files.length, folderCount: report.folders.length });
+        } catch (error) { if (error.reason === 'stale-operation') throw error; packageRoots.retained.push({ ...identity, reason: 'inventory-unverified' }); }
+      }
+      if (!packageRoots.removable.length && !packageRoots.retained.length) packageRoots.retained.push({ reason: 'unknown-package-root' });
+    }
+    return { rootsConfig, packageRoots };
+  }
+  // Styles are entries of the site configuration row, not rows of their own.
+  function storedStyles(config) {
+    const value = config?.templateStylesJson;
+    if (value === undefined || value === null || value === '') return [];
+    const list = typeof value === 'string' ? JSON.parse(value) : snapshot(value);
+    if (!Array.isArray(list) || list.some(style => !style || typeof style !== 'object' || Array.isArray(style) || typeof style.template !== 'string' || !['string', 'number'].includes(typeof style.id))) fail('invalid-styles');
+    return list;
+  }
+  const ownStyles = (list, key) => list.filter(style => style.template === key);
+  const activeTemplateKey = config => config?.templateKey || 'default';
+  async function readSiteConfig(ctx) {
+    if (!admin?.siteConfig?.get) fail('site-config-unavailable');
+    return ctx.call(() => admin.siteConfig.get());
+  }
+  async function buildExtension(extensionId, ctx) {
     const raw = await get('extensions', extensionId, ctx);
     if (!raw) fail('extension-not-found');
     const extension = pick(raw, rowFields), manifest = json(extension.manifestJson), storage = json(extension.storageJson);
     const blockers = [];
     if (!strongETag(extension.etag)) blockers.push({ reason: 'extension-etag-required' });
     if (extension.native || extension.core || /^native:/i.test(extension.entryPointUrl ?? '')) blockers.push({ reason: 'native-extension' });
+    if (String(extension.key ?? '').toLowerCase().startsWith(TEMPLATE_JOURNAL_PREFIX)) blockers.push({ reason: 'journal-key-reserved' });
     const catalog = await rows('extensions', ctx), templates = await rows('templates', ctx);
     const others = catalog.filter(row => row.id !== extension.id);
     const instances = extension.type === 'Module' ? await individual('moduleInstances', (await rows('moduleInstances', ctx)).filter(row => row.extensionKey === extension.key), ctx) : [];
@@ -147,36 +193,48 @@ export function createExtensionUninstallService({ admin, repositories = {}, root
       ownedResources.push({ ...binding, creationProof: matches[0], itemCount: report.itemCount, fingerprint: report.fingerprint, ...(report.absent ? { absent: true } : {}) });
     }
     for (const declared of manifest.storage ?? []) if (!candidates.some(([key]) => key === declared.key)) preservedResources.push({ componentKey: extension.key, resourceKey: declared.key, reason: 'unknown-unbound' });
-    const packageRoots = { removable: [], retained: [] };
-    let rootsConfig;
-    try { rootsConfig = await rootView(ctx); } catch (error) { if (error.reason === 'stale-operation') throw error; blockers.push({ reason: 'roots-unknown' }); rootsConfig = null; }
-    if (rootsConfig) {
-      for (const root of rootsConfig.configuration.joomlaDiscoveryRoots) {
-        if (!references(extension, root)) continue;
-        const identity = pick(root, ['id', 'baseUrl', 'inventoryHash', 'immutable', 'discover']);
-        const sharedBy = [...others, ...templates].filter(row => references(row, root)).map(row => ({ id: row.id, key: row.key }));
-        if (sharedBy.length) { packageRoots.retained.push({ ...identity, reason: 'shared', sharedBy: sorted(sharedBy) }); continue; }
-        if (!libraryPath || inside(libraryPath, root.baseUrl) || !/^[a-f0-9]{64}$/.test(root.inventoryHash ?? '') || root.immutable === false) { packageRoots.retained.push({ ...identity, reason: 'unproven-package' }); continue; }
-        try {
-          const report = await ctx.call(() => uninstallPort.inspectPackage(identity, { isCurrent: ctx.guard }));
-          const evidence = pick(report, ['metadata', 'files', 'folders']);
-          packageRoots.removable.push({ ...identity, fingerprint: await ctx.call(() => hash(evidence)), fileCount: report.files.length, folderCount: report.folders.length });
-        } catch (error) { if (error.reason === 'stale-operation') throw error; packageRoots.retained.push({ ...identity, reason: 'inventory-unverified' }); }
-      }
-      if (!packageRoots.removable.length && !packageRoots.retained.length) packageRoots.retained.push({ reason: 'unknown-package-root' });
-    }
+    const { rootsConfig, packageRoots } = await planRoots(extension, [...others, ...templates], ctx, blockers);
     if (!admin?.extensions?.remove || !admin?.extensions?.update) blockers.push({ reason: 'admin-unavailable' });
     if (instances.length && !admin?.moduleInstances?.remove || menuReferences.length && !admin?.menu?.remove) blockers.push({ reason: 'reference-admin-unavailable' });
     if (packageRoots.removable.length && !roots?.remove) blockers.push({ reason: 'roots-remove-unavailable' });
-    const plan = { schemaVersion: 1, extensionId: extension.id, extension, rootsConfig, ownedResources: sorted(ownedResources), preservedResources: sorted(preservedResources), packageRoots: { removable: sorted(packageRoots.removable), retained: sorted(packageRoots.retained) }, blockers: sorted(blockers), moduleInstances: sorted(instances), menuReferences: sorted(menuReferences), dependents: sorted(dependents.map(row => pick(row, ['id', 'key', 'etag']))) };
+    const plan = { schemaVersion: 1, domain: 'extensions', extensionId: extension.id, extension, rootsConfig, ownedResources: sorted(ownedResources), preservedResources: sorted(preservedResources), packageRoots: { removable: sorted(packageRoots.removable), retained: sorted(packageRoots.retained) }, blockers: sorted(blockers), moduleInstances: sorted(instances), menuReferences: sorted(menuReferences), dependents: sorted(dependents.map(row => pick(row, ['id', 'key', 'etag']))) };
     return { ...plan, fingerprint: await ctx.call(() => hash(plan)) };
   }
-  async function inspect({ extensionId, isCurrent } = {}) {
-    const plan = await build(extensionId, context(isCurrent));
+  async function buildTemplate(templateId, ctx) {
+    if (!admin?.templates?.get) fail('catalog-unavailable');
+    const raw = await get('templates', templateId, ctx);
+    if (!raw) fail('template-not-found');
+    const template = pick(raw, rowFields), blockers = [];
+    if (!strongETag(template.etag)) blockers.push({ reason: 'template-etag-required' });
+    if (template.native || template.core || BUILTIN_TEMPLATES.includes(template.key) || /^native:/i.test(template.entryPointUrl ?? '')) blockers.push({ reason: 'builtin-template' });
+    if (!JOURNAL_KEY.test(journalKeyFor('templates', template.key))) blockers.push({ reason: 'journal-key-invalid' });
+    const catalog = await rows('extensions', ctx), templates = await rows('templates', ctx);
+    const sharing = [...catalog, ...templates.filter(row => row.id !== template.id)];
+    let config = null, own = [], siteConfig = { templateKey: null, etag: null, stylesHash: null };
+    if (!admin?.siteConfig?.get) blockers.push({ reason: 'site-config-unavailable' });
+    else {
+      config = await readSiteConfig(ctx);
+      siteConfig = { templateKey: activeTemplateKey(config), etag: config?.etag ?? null, stylesHash: await ctx.call(() => hash(String(config?.templateStylesJson ?? ''))) };
+      if (siteConfig.templateKey === template.key) blockers.push({ reason: 'default-template' });
+      try { own = ownStyles(storedStyles(config), template.key); } catch { blockers.push({ reason: 'styles-invalid' }); }
+    }
+    const styles = { count: own.length, ids: own.map(style => String(style.id)).sort() };
+    if (styles.count && !admin?.siteConfig?.save) blockers.push({ reason: 'styles-admin-unavailable' });
+    if (styles.count && !strongETag(siteConfig.etag)) blockers.push({ reason: 'site-config-etag-required' });
+    const { rootsConfig, packageRoots } = await planRoots(template, sharing, ctx, blockers);
+    if (!admin?.templates?.remove || !admin?.templates?.update) blockers.push({ reason: 'admin-unavailable' });
+    if (packageRoots.removable.length && !roots?.remove) blockers.push({ reason: 'roots-remove-unavailable' });
+    const plan = { schemaVersion: 1, domain: 'templates', templateId: template.id, template, siteConfig, styles, rootsConfig, packageRoots: { removable: sorted(packageRoots.removable), retained: sorted(packageRoots.retained) }, blockers: sorted(blockers) };
+    return { ...plan, fingerprint: await ctx.call(() => hash(plan)) };
+  }
+  const build = (domain, id, ctx) => domain === 'templates' ? buildTemplate(id, ctx) : buildExtension(id, ctx);
+  async function inspect({ domain = 'extensions', id, extensionId, isCurrent } = {}) {
+    if (!DOMAINS.includes(domain)) fail('invalid-domain');
+    const plan = await build(domain, id !== undefined ? id : extensionId, context(isCurrent));
     issued.add(plan.fingerprint);
     return snapshot(plan);
   }
-  async function uninstall({ plan: input, confirm, isCurrent, onProgress } = {}) {
+  async function uninstall({ plan: input, confirm, domain: requested, isCurrent, onProgress } = {}) {
     let acquired = false, storeLocked = false, journal, state, pending = false, effects = 0;
     try {
       if (busy) fail('busy');
@@ -185,18 +243,23 @@ export function createExtensionUninstallService({ admin, repositories = {}, root
       busy = true; acquired = true;
       const ctx = context(isCurrent), plan = snapshot(input), { fingerprint, ...body } = plan;
       if (!issued.has(fingerprint) || await ctx.call(() => hash(body)) !== fingerprint) fail('invalid-plan');
-      const fresh = await build(plan.extensionId, ctx);
+      const domain = plan.domain;
+      if (!DOMAINS.includes(domain)) fail('invalid-plan');
+      if (requested !== undefined && requested !== domain) fail('domain-mismatch');
+      const isTemplate = domain === 'templates', record = isTemplate ? plan.template : plan.extension, subjectId = isTemplate ? plan.templateId : plan.extensionId;
+      const fresh = await build(domain, subjectId, ctx);
       if (canonical(fresh) !== canonical(plan)) fail('stale-plan');
       if (plan.blockers.length) fail('blocked-plan');
       if (typeof journalStoreFor !== 'function') fail('journal-unavailable');
-      if (!journals.has(plan.extension.key)) journals.set(plan.extension.key, journalStoreFor(plan.extension.key));
-      journal = journals.get(plan.extension.key);
+      const journalKey = journalKeyFor(domain, record.key);
+      if (!journals.has(journalKey)) journals.set(journalKey, journalStoreFor(journalKey));
+      journal = journals.get(journalKey);
       if (!journal?.read || !journal?.write) fail('journal-unavailable');
       if (STORE_LOCKS.has(journal)) fail('busy');
       STORE_LOCKS.add(journal); storeLocked = true;
       const execute = async () => {
         if (await ctx.call(() => journal.read({ isCurrent: ctx.guard }))) fail('journal-reconciliation-required');
-        state = { schemaVersion: 1, operation: 'uninstall', plan: snapshot(plan), stage: 'prepared', counters: { resources: 0, items: 0, instances: 0, menus: 0, roots: 0, packages: 0 }, pending: null };
+        state = { schemaVersion: 1, operation: 'uninstall', plan: snapshot(plan), stage: 'prepared', counters: { resources: 0, items: 0, instances: 0, menus: 0, roots: 0, packages: 0, ...(isTemplate ? { styles: 0 } : {}) }, pending: null };
         const checkpoint = async () => ctx.call(() => journal.write(snapshot(state), { isCurrent: ctx.guard }));
         await checkpoint();
         const dispatch = async (stage, identity, fn) => {
@@ -208,15 +271,24 @@ export function createExtensionUninstallService({ admin, repositories = {}, root
           return result;
         };
         const progress = async value => { if (onProgress) await ctx.call(() => onProgress(snapshot(value))); };
-        let row = await get('extensions', plan.extensionId, ctx);
-        if (canonical(pick(row, rowFields)) !== canonical(plan.extension)) fail('stale-plan');
+        let row = await get(domain, subjectId, ctx);
+        if (!row || canonical(pick(row, rowFields)) !== canonical(record)) fail('stale-plan');
         if (row.enabled !== false) {
-          await dispatch('quiesce', { id: row.id }, () => admin.extensions.update(row.id, { enabled: false }, { etag: row.etag, isCurrent: ctx.guard, writeGuard: ctx.guard }));
-          row = await get('extensions', row.id, ctx);
-          if (!row || row.enabled !== false || !strongETag(row.etag) || canonical(pick(row, rowFields.filter(key => !['enabled', 'etag'].includes(key)))) !== canonical(pick(plan.extension, rowFields.filter(key => !['enabled', 'etag'].includes(key))))) fail('quiesce-unverified');
+          await dispatch('quiesce', { id: row.id }, () => admin[domain].update(row.id, { enabled: false }, { etag: row.etag, isCurrent: ctx.guard, writeGuard: ctx.guard }));
+          row = await get(domain, row.id, ctx);
+          if (!row || row.enabled !== false || !strongETag(row.etag) || canonical(pick(row, rowFields.filter(key => !['enabled', 'etag'].includes(key)))) !== canonical(pick(record, rowFields.filter(key => !['enabled', 'etag'].includes(key))))) fail('quiesce-unverified');
         }
         const catalogETag = row.etag;
-        for (const resource of plan.ownedResources) {
+        if (isTemplate && plan.styles.count) {
+          const current = await readSiteConfig(ctx), list = storedStyles(current);
+          if (activeTemplateKey(current) === record.key || (current?.etag ?? null) !== plan.siteConfig.etag || canonical(ownStyles(list, record.key).map(style => String(style.id)).sort()) !== canonical(plan.styles.ids)) fail('styles-changed');
+          const keep = list.filter(style => style.template !== record.key);
+          await dispatch('styles', { ids: plan.styles.ids }, () => admin.siteConfig.save({ templateStylesJson: keep.length ? JSON.stringify(keep) : '' }, { etag: current.etag }));
+          const after = await readSiteConfig(ctx);
+          if (!strongETag(after?.etag) || after.etag === current.etag || activeTemplateKey(after) !== activeTemplateKey(current) || canonical(storedStyles(after)) !== canonical(keep)) fail('styles-removal-unverified');
+          state.counters.styles = plan.styles.count; await checkpoint();
+        }
+        for (const resource of plan.ownedResources ?? []) {
           const { creationProof, itemCount, fingerprint: resourceHash, absent, ...binding } = resource;
           if (absent) {
             try { await ctx.call(() => uninstallPort.inspectResource(binding, { isCurrent: ctx.guard })); fail('resource-changed'); } catch (error) { if (error.status !== 404) throw error; }
@@ -232,19 +304,19 @@ export function createExtensionUninstallService({ admin, repositories = {}, root
           state.counters.resources++; state.counters.items += receipt.removedItems ?? itemCount;
           await checkpoint();
         }
-        for (const [domain, refs, counter] of [['moduleInstances', plan.moduleInstances, 'instances'], ['menu', plan.menuReferences, 'menus']]) {
+        for (const [refDomain, refs, counter] of [['moduleInstances', plan.moduleInstances ?? [], 'instances'], ['menu', plan.menuReferences ?? [], 'menus']]) {
           for (const ref of refs) {
-            const current = await get(domain, ref.id, ctx);
+            const current = await get(refDomain, ref.id, ctx);
             if (!current || canonical(pick(current, refFields)) !== canonical(ref)) fail('reference-changed');
-            await dispatch(domain, { id: ref.id }, () => admin[domain].remove(ref.id, { etag: ref.etag, isCurrent: ctx.guard, writeGuard: ctx.guard }));
-            if (await get(domain, ref.id, ctx)) fail('reference-absence-unverified');
+            await dispatch(refDomain, { id: ref.id }, () => admin[refDomain].remove(ref.id, { etag: ref.etag, isCurrent: ctx.guard, writeGuard: ctx.guard }));
+            if (await get(refDomain, ref.id, ctx)) fail('reference-absence-unverified');
             state.counters[counter]++; await checkpoint();
           }
         }
-        row = await get('extensions', plan.extensionId, ctx);
+        row = await get(domain, subjectId, ctx);
         if (!row || row.etag !== catalogETag || row.enabled !== false) fail('catalog-changed');
-        await dispatch('catalog', { id: row.id }, () => admin.extensions.remove(row.id, { etag: row.etag, isCurrent: ctx.guard, writeGuard: ctx.guard }));
-        if (await get('extensions', row.id, ctx)) fail('catalog-absence-unverified');
+        await dispatch(isTemplate ? 'template' : 'catalog', { id: row.id }, () => admin[domain].remove(row.id, { etag: row.etag, isCurrent: ctx.guard, writeGuard: ctx.guard }));
+        if (await get(domain, row.id, ctx)) fail('catalog-absence-unverified');
         let expected = plan.rootsConfig;
         for (const root of plan.packageRoots.removable) {
           const before = await rootView(ctx);
@@ -266,18 +338,23 @@ export function createExtensionUninstallService({ admin, repositories = {}, root
           if (receipt?.verifiedAbsent !== true || await ctx.call(() => uninstallPort.verifyAbsent(root, { isCurrent: ctx.guard })) !== true) fail('package-absence-unverified');
           state.counters.packages++; await checkpoint();
         }
-        if (await get('extensions', plan.extensionId, ctx)) fail('final-readback-failed');
-        for (const resource of plan.ownedResources) {
+        if (await get(domain, subjectId, ctx)) fail('final-readback-failed');
+        if (isTemplate && plan.styles.count) {
+          const final = await readSiteConfig(ctx);
+          if (ownStyles(storedStyles(final), record.key).length || activeTemplateKey(final) === record.key) fail('final-readback-failed');
+        }
+        for (const resource of plan.ownedResources ?? []) {
           try { await ctx.call(() => uninstallPort.inspectResource(resource, { isCurrent: ctx.guard })); fail('final-readback-failed'); } catch (error) { if (error.status !== 404) throw error; }
         }
-        for (const ref of plan.moduleInstances) if (await get('moduleInstances', ref.id, ctx)) fail('final-readback-failed');
-        for (const ref of plan.menuReferences) if (await get('menu', ref.id, ctx)) fail('final-readback-failed');
+        for (const ref of plan.moduleInstances ?? []) if (await get('moduleInstances', ref.id, ctx)) fail('final-readback-failed');
+        for (const ref of plan.menuReferences ?? []) if (await get('menu', ref.id, ctx)) fail('final-readback-failed');
         if (canonical(await rootView(ctx)) !== canonical(expected)) fail('final-readback-failed');
         for (const root of plan.packageRoots.removable) if (await ctx.call(() => uninstallPort.verifyAbsent(root, { isCurrent: ctx.guard })) !== true) fail('final-readback-failed');
-        if (ownershipStore?.remove && plan.ownedResources.length && !plan.preservedResources.some(resource => resource.listId)) await dispatch('ownership-cleanup', { componentKey: plan.extension.key }, () => ownershipStore.remove(plan.extension.key, { expectedReceipts: plan.ownedResources.map(resource => resource.creationProof), isCurrent: ctx.guard }));
+        if (!isTemplate && ownershipStore?.remove && plan.ownedResources.length && !plan.preservedResources.some(resource => resource.listId)) await dispatch('ownership-cleanup', { componentKey: plan.extension.key }, () => ownershipStore.remove(plan.extension.key, { expectedReceipts: plan.ownedResources.map(resource => resource.creationProof), isCurrent: ctx.guard }));
         state.stage = 'done'; await checkpoint();
         await ctx.call(() => journal.write(null, { isCurrent: ctx.guard }));
         issued.delete(plan.fingerprint);
+        if (isTemplate) return { status: plan.packageRoots.retained.length ? 'retained' : 'complete', domain, verifiedAbsent: true, retainedRoots: plan.packageRoots.retained, counters: snapshot(state.counters), fingerprint: plan.fingerprint };
         return { status: plan.preservedResources.length || plan.packageRoots.retained.length ? 'retained' : 'complete', verifiedAbsent: true, fullDataUninstall: !plan.preservedResources.length, preservedResources: plan.preservedResources, retainedRoots: plan.packageRoots.retained, counters: snapshot(state.counters), fingerprint: plan.fingerprint };
       };
       return await (typeof journal.withLock === 'function' ? journal.withLock(execute) : execute());

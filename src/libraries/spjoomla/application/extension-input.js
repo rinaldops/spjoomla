@@ -20,7 +20,7 @@ export const TEMPLATE_POSITIONS = STRUCTURAL_TEMPLATE_POSITIONS;
 // Chaves canônicas dos tipos nativos (docs/PLANO-PADRONIZACAO-NOMES.md,
 // seção 3.1): o nome da pasta do Joomla. As antigas continuam aceitas na
 // fronteira de dados por module-keys.js (tabela de correspondência).
-// F2-b (§3.2): os 9 pacotes Referência V3 movidos para src/modules reservam as
+// F2-b (§3.2): os 9 pacotes CAMAP V3 movidos para src/modules reservam as
 // chaves canônicas — extensão instalada com uma delas é recusada; a antiga
 // (`camap-v3-*`) segue válida como extensão legada. F2-c1 (§3.3): o mesmo
 // para o Mermaid migrado como mod_diagram (`mod_mj_mermaid` segue legada).

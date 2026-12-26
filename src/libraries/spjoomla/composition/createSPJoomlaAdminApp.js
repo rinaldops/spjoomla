@@ -20,7 +20,8 @@
  * "Extensões" deve ocultar a ação "Descobrir" (mas continua permitindo
  * listar/ativar/desativar o que já está registrado).
  */
-import { createSPJoomlaSharePointApp, reconcileRootActiveUsage, commitRootActiveUsage, attachAdminRootsService } from './createSPJoomlaSharePointApp.js';
+import { createSPJoomlaSharePointApp } from './createSPJoomlaSharePointApp.js';
+import { createExtensionRootsService } from '../application/extension-roots-service.js';
 import { createAdminService } from '../application/admin-service.js';
 import { createExtensionDiscoveryService } from '../application/extension-discovery-service.js';
 import { createMediaUploadService } from '../application/media-upload-service.js';
@@ -53,8 +54,8 @@ function validArticleVersionsListPath(value) {
  * `data:` URI inline.
  */
 export function createSPJoomlaAdminApp({ extensionsFileClientFactory, mediaFileClientFactory, templateRevisionFileClientFactory, extensionMigrationJournalFactory, componentStorageJournalFactory, componentOwnershipStore, pluginManager, importModule, sampleDataPackageLoader, sampleDataJournalStore, moduleLayoutColumn, extensionTypeColumn, extensionStorageColumn,
-  joomlaDiscoveryRoots = [], joomlaFileClientFactory, assertAtomicExtensionKey, approvedPackageAssets, extensionRootsPort, rootJournalStorage, rootReplacementJournal, ...appOptions } = {}) {
-  const app = createSPJoomlaSharePointApp({ ...appOptions, extensionRootsPort, ...(moduleLayoutColumn !== undefined ? { moduleLayoutColumn } : {}), ...(extensionTypeColumn !== undefined ? { extensionTypeColumn } : {}), ...(extensionStorageColumn !== undefined ? { extensionStorageColumn } : {}), rootJournalStorage, rootReplacementJournal });
+  joomlaDiscoveryRoots = [], joomlaFileClientFactory, assertAtomicExtensionKey, approvedPackageAssets, extensionRootsPort, listPrefix, ...appOptions } = {}) {
+  const app = createSPJoomlaSharePointApp({ ...appOptions, ...(moduleLayoutColumn !== undefined ? { moduleLayoutColumn } : {}), ...(extensionTypeColumn !== undefined ? { extensionTypeColumn } : {}), ...(extensionStorageColumn !== undefined ? { extensionStorageColumn } : {}) });
   const articleSource = app.dataSources.registry.get('articles');
   // listPath is the registry's REST-relative route (not a physical URL).
   // Pass it through unchanged only when it meets the versions port's route
@@ -79,6 +80,7 @@ export function createSPJoomlaAdminApp({ extensionsFileClientFactory, mediaFileC
   admin = createAdminService(app.repositories, {
     pluginManager: adminPlugins ?? pluginManager,
     initialSiteConfig: appOptions.config,
+    ...(listPrefix !== undefined ? { listPrefix } : {}),
     /*
      * R-01 aditivo: `moduleLayoutColumn` é a PROVA EXPLÍCITA de readback
      * compatível da coluna ModuleLayout (a montagem confirmou nome interno/
@@ -118,6 +120,7 @@ export function createSPJoomlaAdminApp({ extensionsFileClientFactory, mediaFileC
     ? createSharePointComponentStoragePort({
         transport: transportFactory({ webUrl: appOptions.webUrl }),
         webUrl: appOptions.webUrl,
+        ...(listPrefix !== undefined ? { listPrefix } : {}),
         ...(typeof repositoryMutationTransportFactory === 'function' ? { mutationTransportFactory: repositoryMutationTransportFactory } : {})
       })
     : null;
@@ -147,18 +150,9 @@ export function createSPJoomlaAdminApp({ extensionsFileClientFactory, mediaFileC
         journalStoreFor: (extensionKey) => componentStorageJournalFactory(extensionKey)
       })
     : null;
-  // Shared injectable port: roots.service owns FIFO; this adapter only knows
-  // installed records and verified package readers, never eviction policy.
-  const rootActiveUsage = Object.freeze({
-    prepare: async (plan, options) => {
-      if (typeof joomlaFileClientFactory !== 'function') throw new Error(`Raiz ${plan.evicted[0]?.id} em uso pela extensão instalada; nenhuma raiz remanescente verificável.`);
-      return reconcileRootActiveUsage({ admin, fileClientFactory: joomlaFileClientFactory, webUrl: appOptions.webUrl }, plan, options);
-    },
-    commitRepoint: (plan, options) => commitRootActiveUsage({ admin }, plan, options)
-  });
-  const extensionRootsService = attachAdminRootsService({ rootsRuntime: app.rootsRuntime, activeUsage: rootActiveUsage });
+  const extensionRootsService = extensionRootsPort ? createExtensionRootsService({ port: extensionRootsPort }) : null;
   return Object.freeze({ ...app, admin, articleVersionsPort, adminPlugins, discovery: discoveryWithTemplates, templates, templateRevision, media, sampleData,
-    rootActiveUsage, extensionRootsService,
+    extensionRootsService,
     componentStorage, componentOwnershipStore: componentOwnershipStore ?? null,
     repositories: app.repositories, extensionMigrationJournalFactory: extensionMigrationJournalFactory ?? null });
 }

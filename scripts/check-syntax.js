@@ -1,5 +1,4 @@
 import { lstat, readdir } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +21,7 @@ async function filesIn(directory) {
 // Parse only: never evaluate scripts, browser assets or their imports. Missing
 // imports/evaluation errors are the runner's responsibility, not syntax success.
 export async function checkSyntax() {
-  const files = (await Promise.all(['src', 'tests', 'examples', 'scripts'].filter(directory => existsSync(join(PROJECT, directory))).map(directory => filesIn(join(PROJECT, directory))))).flat();
+  const files = (await Promise.all(['src', 'tests', 'examples', 'scripts'].map(directory => filesIn(join(PROJECT, directory))))).flat();
   for (const file of files) {
     const result = spawnSync(process.execPath, ['--check', file], { stdio: 'inherit', timeout: 10000 });
     if (result.error) throw result.error;

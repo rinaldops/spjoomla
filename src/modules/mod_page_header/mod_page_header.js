@@ -1,5 +1,5 @@
 /*
- * Extensao `Module` - "Cabecalho de secao" (Referência V3), spec §4.3.
+ * Extensao `Module` - "Cabecalho de secao" (CAMAP V3), spec §4.3.
  *
  * Em todas as paginas internas o topo e um CABECALHO DE SECAO, separado do
  * conteudo: breadcrumb, nome da secao ativa e o titulo + texto introdutorio
