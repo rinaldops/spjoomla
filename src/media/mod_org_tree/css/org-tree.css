@@ -1,0 +1,333 @@
+﻿/*
+ * CSS do módulo `mod_org_tree`.
+ * Todos os seletores começam pelas classes raiz (.mod-mj-org-tree famlia
+ * visual; .mod-org-tree convenção do manifesto para prefixar regra de botão).
+ * Sem urls externas, imports, !important ou declaração de variáveis.
+ * Botões de expandir/recolher lêem as variáveis do grupo "Botões"
+ * (--mj-button*, docs/PADRAO-MODULOS.md) com o valor de hoje como reserva.
+ */
+
+.mod-mj-org-tree{
+  min-width:0;
+  font-family:var(--mj-font,inherit);
+  color:var(--mj-ink,#1f2933);
+}
+
+.mod-mj-org-tree .mod-org-tree{
+  min-width:0;
+}
+
+.mod-mj-org-tree__viewport{
+  position:relative;
+  width:100%;
+  min-width:0;
+  max-width:100%;
+  /* Camera window dimensions never depend on the drawing. */
+  height:600px;
+  height:min(70vh,600px);
+  overflow:hidden;
+  touch-action:auto;
+  cursor:auto;
+  box-sizing:border-box;
+}
+.mod-mj-org-tree__spacer{
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+}
+.mod-mj-org-tree__canvas{
+  position:absolute;
+  top:0;
+  left:0;
+  width:max-content;
+  transform-origin:top left;
+  pointer-events:auto;
+}
+.mod-mj-org-tree__viewport--space{
+  cursor:grab;
+}
+.mod-mj-org-tree__viewport--space.mod-mj-org-tree__viewport--panning{
+  cursor:grabbing;
+  user-select:none;
+}
+.mod-mj-org-tree__toolbar{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+  margin-bottom:12px;
+}
+.mod-mj-org-tree__toolbar output{
+  flex:0 0 6ch;
+  width:6ch;
+}
+.mod-org-tree .mod-mj-org-tree__toolbar button{
+  font:inherit;
+  padding:6px 10px;
+  cursor:pointer;
+  background:var(--mj-button-bg,var(--mj-surface,#ffffff));
+  color:var(--mj-button-color,var(--mj-ink,#1f2933));
+  border:1px solid var(--mj-button-border-color,var(--mj-line,#d9dee5));
+  border-radius:var(--mj-button-radius,4px);
+  font-size:var(--mj-button-font-size,14px);
+  font-weight:var(--mj-button-font-weight,400);
+  text-transform:var(--mj-button-text-transform,none);
+}
+.mod-org-tree .mod-mj-org-tree__toolbar button:hover{
+  background:var(--mj-button-hover-bg,var(--mj-surface,#ffffff));
+  color:var(--mj-button-hover-color,var(--mj-accent,#0b6e4f));
+}
+.mod-org-tree .mod-mj-org-tree__toolbar button:focus-visible,
+.mod-mj-org-tree__viewport:focus-visible{
+  outline:2px solid var(--mj-accent,#0b6e4f);
+  outline-offset:2px;
+}
+
+.mod-mj-org-tree__title{
+  margin:0 0 12px;
+  font-size:18px;
+  font-weight:600;
+}
+
+.mod-mj-org-tree__loading,
+.mod-mj-org-tree__error,
+.mod-mj-org-tree__empty,
+.mod-mj-org-tree__note{
+  margin:0;
+  font-size:14px;
+  color:var(--mj-muted,#5f6b7a);
+}
+
+.mod-mj-org-tree__note{
+  margin-top:10px;
+}
+
+/* Cada gerente centralizado se conecta ao painel dos seus próprios diretos.
+ * A grade responde à largura REAL do painel, inclusive em colunas do host. */
+.mod-mj-org-tree__tree,
+.mod-mj-org-tree__reports{
+  list-style:none;
+  margin:0;
+  padding:0;
+}
+
+.mod-mj-org-tree__tree--horizontal .mod-mj-org-tree__item{
+  flex-direction:row;
+  align-items:center;
+  gap:24px;
+}
+
+.mod-mj-org-tree__tree--horizontal .mod-mj-org-tree__item > .mod-mj-org-tree__node{
+  flex:none;
+}
+
+.mod-mj-org-tree__tree--horizontal .mod-mj-org-tree__item > .mod-mj-org-tree__group{
+  flex:none;
+  margin-top:0;
+}
+
+.mod-mj-org-tree__tree--horizontal .mod-mj-org-tree__item > .mod-mj-org-tree__group::before{
+  top:50%;
+  left:-25px;
+  width:24px;
+  height:0;
+  border-left:0;
+  border-top:2px solid var(--mj-line,#d9dee5);
+}
+
+.mod-mj-org-tree__item{
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  min-width:0;
+  width:max-content;
+}
+
+.mod-mj-org-tree__node{
+  display:flex;
+  align-items:center;
+  box-sizing:border-box;
+  width:260px;
+  flex:none;
+  padding:10px 12px;
+  gap:10px;
+  border:1px solid var(--mj-line,#d9dee5);
+  border-radius:12px;
+  background:var(--mj-surface,#ffffff);
+  min-width:0;
+}
+
+.mod-mj-org-tree__group{
+  position:relative;
+  box-sizing:border-box;
+  width:max-content;
+  min-width:0;
+  margin-top:24px;
+  padding:16px;
+  border:1px solid var(--mj-line,#d9dee5);
+  background:var(--mj-background,#f5f6f8);
+}
+
+.mod-mj-org-tree__group::before{
+  content:'';
+  position:absolute;
+  top:-25px;
+  left:50%;
+  height:24px;
+  border-left:2px solid var(--mj-line,#d9dee5);
+}
+
+.mod-mj-org-tree__group-heading{
+  margin:0 0 16px;
+  font-size:14px;
+  font-weight:600;
+  overflow-wrap:anywhere;
+}
+
+.mod-mj-org-tree__reports{
+  display:grid;
+  width:max-content;
+  gap:16px;
+  align-items:start;
+}
+
+.mod-mj-org-tree__reports > .mod-mj-org-tree__item{
+  justify-self:stretch;
+  width:auto;
+}
+
+/* Keep the two ordered populations on separate rows in every parent grid. */
+.mod-mj-org-tree__reports > .mod-mj-org-tree__item--employees-start{
+  grid-column:1;
+}
+
+/* Botão de expandir/recolher do ramo: leitura das variáveis do grupo
+ * "Botões" da aba Avançado (padrão de hoje como reserva); regras
+ * prefixadas pela classe raiz (0,2,0)+, vencendo o template genérico. */
+.mod-org-tree .mod-mj-org-tree__toggle{
+  flex:none;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:24px;
+  height:24px;
+  padding:0;
+  min-height:auto;
+  cursor:pointer;
+  font-family:inherit;
+  font-size:var(--mj-button-font-size,12px);
+  font-weight:var(--mj-button-font-weight,400);
+  text-transform:var(--mj-button-text-transform,none);
+  background:var(--mj-button-bg,var(--mj-surface,#ffffff));
+  color:var(--mj-button-color,var(--mj-muted,#5f6b7a));
+  border-color:var(--mj-button-border-color,var(--mj-line,#d9dee5));
+  border-width:1px;
+  border-style:solid;
+  border-radius:var(--mj-button-radius,50%);
+}
+
+.mod-org-tree .mod-mj-org-tree__toggle:hover{
+  background:var(--mj-button-hover-bg,var(--mj-surface,#ffffff));
+  color:var(--mj-button-hover-color,var(--mj-accent,#0b6e4f));
+  border-color:var(--mj-button-hover-color,var(--mj-accent,#0b6e4f));
+}
+
+.mod-org-tree .mod-mj-org-tree__toggle:focus-visible{
+  outline:2px solid var(--mj-accent,#0b6e4f);
+  outline-offset:2px;
+}
+
+.mod-org-tree .mod-mj-org-tree__toggle-icon{
+  display:inline-block;
+  transition:transform 0.15s ease;
+}
+
+/* Botão em estado do módulo "recolhido" (classe própria, aria-expanded
+ * fotografado pelo bind em classe) — continua lendo o grupo "Botões". */
+.mod-org-tree .mod-mj-org-tree__toggle--collapsed{
+  background:var(--mj-button-bg,var(--mj-surface,#ffffff));
+  color:var(--mj-button-color,var(--mj-muted,#5f6b7a));
+  border-color:var(--mj-button-border-color,var(--mj-line,#d9dee5));
+}
+
+.mod-org-tree .mod-mj-org-tree__toggle--collapsed .mod-mj-org-tree__toggle-icon{
+  transform:rotate(-90deg);
+}
+
+.mod-org-tree .mod-mj-org-tree__toggle--leaf{
+  visibility:hidden;
+}
+
+/* Ramo recolhido: o sub-<ul> some (display:none), o card do pai continua. */
+.mod-mj-org-tree__branch--collapsed{
+  display:none;
+}
+
+.mod-mj-org-tree__card{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  color:var(--mj-ink,#1f2933);
+  text-decoration:none;
+  min-width:0;
+  box-sizing:border-box;
+  flex:1;
+}
+
+.mod-mj-org-tree a.mod-mj-org-tree__card:hover{
+  background:color-mix(in srgb,var(--mj-line,#d9dee5) 25%,var(--mj-surface,#ffffff));
+}
+
+.mod-mj-org-tree a.mod-mj-org-tree__card:focus-visible{
+  outline:2px solid var(--mj-accent,#0b6e4f);
+  outline-offset:2px;
+}
+
+.mod-mj-org-tree__photo{
+  flex:none;
+  width:44px;
+  height:44px;
+  border-radius:50%;
+  background:var(--mj-line,#d9dee5);
+  object-fit:cover;
+}
+
+.mod-mj-org-tree__photo--initials{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  font-size:15px;
+  font-weight:700;
+  color:var(--mj-muted,#5f6b7a);
+}
+
+.mod-mj-org-tree__info{
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+}
+
+.mod-mj-org-tree__name{
+  font-size:14px;
+  font-weight:600;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+
+.mod-mj-org-tree__job{
+  font-size:12px;
+  color:var(--mj-muted,#5f6b7a);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+
+/* Controles menores; o canvas mantém a geometria e as colunas configuradas. */
+@media (max-width:600px){
+  .mod-org-tree .mod-mj-org-tree__toggle{
+    width:20px;
+    height:20px;
+  }
+}

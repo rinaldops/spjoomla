@@ -1,0 +1,13 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx-build/config.2.0.schema.json",
+  "version": "2.0",
+  "bundles": {
+    "spjoomla-person-profile-host": {
+      "components": [{
+        "entrypoint": "./lib/webparts/personProfileHost/PersonProfileHostWebPart.js",
+        "manifest": "./config/PersonProfileHostWebPart.manifest.json"
+      }]
+    }
+  },
+  "externals": {}, "localizedResources": {}
+}

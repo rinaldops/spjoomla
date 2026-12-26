@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<extension type="plugin" group="content" method="upgrade">
+  <name>plg_content_linkbutton</name>
+  <version>1.0.0</version>
+  <description>Preserva o estilo de botão compacto (mj-article-link-button) nos links marcados manualmente pelo autor no artigo.</description>
+  <files>
+    <filename plugin="linkbutton">linkbutton.js</filename>
+  </files>
+</extension>

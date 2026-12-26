@@ -1,0 +1,19 @@
+/* theme/tokens.css
+ *
+ * Variáveis CSS específicas deste site (decisão D9 do plano do Site
+ * Kernel — visão legada do núcleo, seção 10): o
+ * núcleo só fornece o template-base neutro
+ * (templates/spjoomla-classic/css/template.css, que já consome estas
+ * variáveis via var(--spjoomla-*, <fallback>)); cor/identidade do site
+ * fica só aqui. Paleta inicial inspirada no Joomla! Cassiopeia — ajustar
+ * livremente, nenhum destes valores é lido por código algum.
+ */
+:root {
+  --spjoomla-bg: #ffffff;
+  --spjoomla-text: #212529;
+  --spjoomla-muted: #6c757d;
+  --spjoomla-border: #e0e0e0;
+  --spjoomla-header-bg: #1b1f22;
+  --spjoomla-header-text: #ffffff;
+  --spjoomla-accent: #f0ad4e;
+}

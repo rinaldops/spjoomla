@@ -1,0 +1,12 @@
+.spjoomla-installation,.spjoomla-loading{box-sizing:border-box;max-width:48rem;padding:1.5rem;margin:1rem auto;background:#fff;color:#222;border:1px solid #dfe3e7;overflow-wrap:anywhere;font-family:Arial,sans-serif}
+.spjoomla-installation [data-install-progress-panel]{padding:1rem;margin:1rem 0;border:2px solid #006db3;background:#f3f7fb}
+.spjoomla-installation [data-install-progress-panel][hidden]{display:none}
+.spjoomla-installation progress{display:block;width:100%;height:1.5rem;accent-color:#006db3}
+.spjoomla-installation progress::-webkit-progress-bar{background:#dfe3e7}
+.spjoomla-installation progress::-webkit-progress-value{background:#006db3}
+.spjoomla-installation .install-progress-activity{height:.3rem;background:linear-gradient(90deg,#132f53 0%,#006db3 50%,#dfe3e7 100%);background-size:200% 100%;animation:install-progress-pulse 1.5s linear infinite}
+.spjoomla-installation [data-install-progress-panel][aria-busy=false] .install-progress-activity{animation:none}
+@keyframes install-progress-pulse{from{background-position:200% 0}to{background-position:0 0}}
+@media(prefers-reduced-motion:reduce){.spjoomla-installation .install-progress-activity{animation:none}}
+@media(forced-colors:active){.spjoomla-installation [data-install-progress-panel]{border-color:CanvasText}.spjoomla-installation .install-progress-activity{background:Highlight}}
+.spjoomla-installation h1{font-size:1.6rem;color:#132f53}.spjoomla-installation form{display:grid;gap:.75rem}.spjoomla-installation input,.spjoomla-installation textarea{box-sizing:border-box;max-width:100%;min-width:0;padding:.5rem}.spjoomla-installation input[type=checkbox]{margin-right:.5rem}.spjoomla-installation button{padding:.65rem 1rem;white-space:normal;color:#fff;background:#132f53;border:1px solid #132f53;cursor:pointer}.spjoomla-installation button:disabled{opacity:.6;cursor:default}.spjoomla-installation :focus-visible{outline:3px solid #006db3;outline-offset:2px}.spjoomla-installation [data-install-recheck]{margin-top:1rem}@media(forced-colors:active){.spjoomla-installation button{border:1px solid ButtonText}}

@@ -1,0 +1,71 @@
+# Só o código genérico é publicado. O restante fica no computador, fora do Git.
+
+# Temporários e saídas
+__pycache__/
+*.pyc
+node_modules/
+tmp/
+temp/
+.tmp/
+dist/
+local/
+logs/
+*.log
+*.bak
+*.npmrc
+package-lock.json
+.env
+.env.*
+.vscode/
+.idea/
+opencode.json
+
+# Informações internas
+interno/
+privado/
+prompts/
+licoes-aprendidas/
+capturas/
+snapshots/
+historico-git/
+*.bundle
+
+# Testes e fixtures: podem reproduzir conteúdo real
+tests/
+*.test.js
+*.test.mjs
+/examples/header-fixture.html
+
+# Documentos: privados por padrão, só os listados são publicados
+/docs/*
+!/docs/licenses/
+!/docs/MANUAL-HISTORICO-ARTIGOS.md
+!/docs/MANUAL-LINHA-DE-COLUNAS.md
+!/docs/SECURITY.md
+!/docs/THIRD-PARTY-NOTICES.md
+/host-adapters/spjoomla-person-profile-spfx/EMBED-ROOT-CAUSE.md
+/host-adapters/spjoomla-person-profile-spfx/INTEGRATION.md
+
+# Scripts: privados por padrão, só os que montam e instalam o produto
+/scripts/*
+!/scripts/check-syntax.js
+!/scripts/component-type-migration.js
+!/scripts/deploy-root-capacity.js
+!/scripts/deploy-sharepoint.mjs
+!/scripts/generate-icons-library.js
+!/scripts/module-manifests.js
+!/scripts/native-module-metadata.js
+!/scripts/prepare-editorial-adaptation.js
+!/scripts/prepare-module-adoption.js
+!/scripts/prepare-xml-component-package.js
+!/scripts/prepare-xml-module-group.js
+!/scripts/prepare-xml-module-package.js
+!/scripts/publish-xml-module-package.mjs
+!/scripts/release-check.js
+!/scripts/serve-local.js
+!/scripts/sharepoint-package-transport.mjs
+!/scripts/stage-generic-installation.js
+!/scripts/stage-installation-zip.js
+!/scripts/stage-operational-upgrade.js
+!/scripts/stage-release.js
+!/scripts/zip-writer.js

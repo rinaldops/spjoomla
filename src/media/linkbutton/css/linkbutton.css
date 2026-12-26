@@ -1,0 +1,62 @@
+/*
+ * CSS do plugin de conteúdo `plg_content_linkbutton` (raiz: `mj-article-link-button`,
+ * seguindo o nome do plugin, não genérico). Carregado SOMENTE quando o
+ * plugin está habilitado (ver NATIVE_PLUGIN_STYLES em
+ * libraries/spjoomla/index.js) — plugin desabilitado nunca estiliza um
+ * link, mesmo que a classe esteja presente no HTML salvo (sem fallback
+ * "sempre ligado").
+ *
+ * Especificidade/escopo: toda regra começa por uma das duas raízes reais de
+ * renderização de artigo do núcleo (com_content/tmpl/article/default.js) —
+ * `.content-article` (artigo completo: introtext/fulltext, "Leia mais") e
+ * `.article-card` (teaser de listagem: categoria, tag, busca, destaque,
+ * mod_articles_* — todos compartilham renderArticleCard). Um link marcado
+ * fora dessas raízes (ex.: módulo custom-html) não recebe o estilo: o
+ * contrato do plugin é só o conteúdo de artigo.
+ *
+ * Variáveis compartilhadas com o botão do mod_embed (`--mj-button-*`,
+ * `--mj-accent*`): o MESMO token padrão de botão do núcleo, nunca uma cor
+ * inventada por este plugin — qualquer customização já aplicada pelo
+ * template/host ao grupo "Botões" (docs/CONTRATOS.md) é herdada aqui sem
+ * duplicar a configuração. Fallback final: verde #0b6e4f / branco, 13px,
+ * raio 10px, altura 20px — EXATAMENTE os valores pedidos, iguais ao
+ * `.mod-mj-embed__open` existente, sem importar o CSS do mod_embed (folha
+ * própria, mesmos números).
+ */
+
+.content-article .mj-article-link-button,
+.article-card .mj-article-link-button{
+  display:inline-block;
+  box-sizing:border-box;
+  height:20px;
+  min-height:0;
+  max-height:20px;
+  max-width:100%;
+  padding:0 8px;
+  border:1px solid var(--mj-button-border-color,var(--mj-accent,#0b6e4f));
+  border-radius:var(--mj-button-radius,10px);
+  background:var(--mj-button-bg,var(--mj-accent,#0b6e4f));
+  color:var(--mj-button-color,var(--mj-surface,#ffffff));
+  font-family:var(--mj-font,inherit);
+  font-size:clamp(10px,var(--mj-button-font-size,13px),16px);
+  font-weight:var(--mj-button-font-weight,400);
+  text-transform:var(--mj-button-text-transform,none);
+  line-height:18px;
+  text-decoration:none;
+  vertical-align:middle;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+
+.content-article .mj-article-link-button:where(:hover,:focus-visible),
+.article-card .mj-article-link-button:where(:hover,:focus-visible){
+  background:var(--mj-button-hover-bg,var(--mj-accent-dark,#084f39));
+  color:var(--mj-button-hover-color,var(--mj-surface,#ffffff));
+}
+
+.content-article .mj-article-link-button:where(:focus-visible),
+.article-card .mj-article-link-button:where(:focus-visible){
+  outline:2px solid var(--mj-accent,#0b6e4f);
+  outline-offset:2px;
+}

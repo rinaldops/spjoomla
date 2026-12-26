@@ -1,0 +1,14 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx-build/package-solution.schema.json",
+  "solution": {
+    "name": "spjoomla-private-person-profile-host",
+    "id": "f0249980-8156-4a1c-b1f1-c8b58bff129e",
+    "version": "0.1.1.0",
+    "includeClientSideAssets": true,
+    "skipFeatureDeployment": false,
+    "isDomainIsolated": false,
+    "developer": { "name": "SPJoomla private host maintainers", "websiteUrl": "", "privacyUrl": "", "termsOfUseUrl": "", "mpnId": "Undefined-1.21.1" },
+    "features": [{ "title": "SPJoomla private person profile host", "description": "Opt-in native attachment, site-scoped deployment", "id": "a741f932-23c2-4b5d-9c88-a1e64e35ad8a", "version": "0.1.1.0" }]
+  },
+  "paths": { "zippedPackage": "solution/spjoomla-person-profile-host.sppkg" }
+}

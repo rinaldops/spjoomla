@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Native module metadata; no PHP installer is provided. -->
+<extension type="module" client="site" method="upgrade" xmlns:mj="urn:spjoomla:runtime:1" mj:order="42" mj:key="mod_org_tree">
+  <name>mod_org_tree</name>
+  <version>1.0.0</version>
+  <description>Organograma top-down: árvore organizacional completa a partir de um gerente selecionado, até o último nível (com limites seguros). Equivalente funcional do web part Organograma.</description>
+  <files>
+    <filename module="mod_org_tree">mod_org_tree.js</filename>
+  </files>
+  <config>
+    <fields name="params">
+      <fieldset name="basic" label="Pessoas — Organograma (top-down)">
+        <field name="columns" type="number" label="Número de colunas (1 a 6)" min="1" max="6" step="1" default="3" />
+        <field name="columnWidth" type="number" label="Largura da coluna (px)" min="140" max="600" step="1" default="260" />
+        <field name="gap" type="number" label="Espaçamento entre colunas/linhas (px)" min="0" max="80" step="1" default="16" />
+        <field name="orientation" type="list" label="Orientação" default="vertical">
+          <option value="vertical">Vertical</option>
+          <option value="horizontal">Horizontal</option>
+        </field>
+        <field name="title" type="text" label="Título próprio da seção (vazio oculta)" default="Organograma" />
+        <field name="root" type="people" label="Gerente (raiz)" default="[]" />
+        <field name="maxDepth" type="number" label="Profundidade máxima (1 a 10)" min="1" max="10" default="6" />
+        <field name="maxPeople" type="number" label="Limite total de pessoas (10 a 400)" min="10" max="400" default="200" />
+        <field name="expandedLevels" type="number" label="Níveis inicialmente expandidos (0 a 10)" description="0 mostra somente o gerente; 1 mostra o gerente e seus diretos. Controla a expansão visual, não os limites de carregamento." min="0" max="10" step="1" default="1" />
+        <field name="showPhotos" type="radio" label="Mostrar fotos" default="1">
+          <option value="1">Sim</option>
+          <option value="0">Não</option>
+        </field>
+      </fieldset>
+      <fieldset name="advanced" label="Avançado">
+        <field name="moduleClass" type="text" label="Classe CSS do módulo" default="" />
+        <field name="headerTag" type="list" label="Tag do título" default="h2">
+          <option value="h1">h1</option>
+          <option value="h2">h2</option>
+          <option value="h3">h3</option>
+          <option value="h4">h4</option>
+          <option value="h5">h5</option>
+          <option value="h6">h6</option>
+          <option value="div">div</option>
+          <option value="span">span</option>
+          <option value="p">p</option>
+        </field>
+        <field name="headerClass" type="text" label="Classe CSS do título" default="" />
+        <field name="moduleMarginTop" type="number" label="Margem superior (px)" min="0" max="400" />
+        <field name="moduleMarginRight" type="number" label="Margem direita (px)" min="0" max="400" />
+        <field name="moduleMarginBottom" type="number" label="Margem inferior (px)" min="0" max="400" />
+        <field name="moduleMarginLeft" type="number" label="Margem esquerda (px)" min="0" max="400" />
+        <field name="moduleAlign" type="list" label="Alinhamento na posição">
+          <option value="">Padrão</option>
+          <option value="left">Esquerda</option>
+          <option value="center">Centralizado</option>
+          <option value="right">Direita</option>
+        </field>
+        <field name="moduleWidth" type="number" label="Largura na posição (%)" min="10" max="100" />
+        <field name="moduleButtonBackground" type="color" label="Botões — cor de fundo" />
+        <field name="moduleButtonText" type="color" label="Botões — cor do texto" />
+        <field name="moduleButtonHoverBackground" type="color" label="Botões — fundo ao passar o mouse" />
+        <field name="moduleButtonHoverText" type="color" label="Botões — texto ao passar o mouse" />
+        <field name="moduleButtonActiveBackground" type="color" label="Botões — fundo do botão ativo ou selecionado" />
+        <field name="moduleButtonActiveText" type="color" label="Botões — texto do botão ativo ou selecionado" />
+        <field name="moduleButtonBorderColor" type="color" label="Botões — cor da borda" />
+        <field name="moduleButtonRadius" type="number" label="Botões — raio dos cantos (px)" min="0" max="40" />
+        <field name="moduleButtonFontSize" type="number" label="Botões — tamanho da letra (px)" min="10" max="32" />
+        <field name="moduleButtonFontWeight" type="list" label="Botões — peso da letra">
+          <option value="">Padrão</option>
+          <option value="normal">Normal</option>
+          <option value="bold">Negrito</option>
+        </field>
+        <field name="moduleButtonTextTransform" type="list" label="Botões — caixa da letra">
+          <option value="">Padrão</option>
+          <option value="none">Normal</option>
+          <option value="uppercase">MAIÚSCULAS</option>
+        </field>
+      </fieldset>
+    </fields>
+  </config>
+</extension>

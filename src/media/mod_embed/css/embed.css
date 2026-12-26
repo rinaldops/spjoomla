@@ -1,0 +1,86 @@
+/*
+ * CSS do módulo `mod_mj_embed`.
+ * Todos os seletores começam pela raiz .mod-mj-embed.
+ */
+
+.mod-mj-embed{
+  font-family:var(--mj-font,inherit);
+  color:var(--mj-ink,#1f2933);
+}
+
+.mod-mj-embed__title{
+  margin:0 0 12px;
+  font-size:18px;
+  font-weight:600;
+}
+
+.mod-mj-embed__empty,
+.mod-mj-embed__refused{
+  margin:0;
+  font-size:14px;
+  color:var(--mj-muted,#5f6b7a);
+}
+
+/* Caixa do conteúdo: largura total SEM overflow (o frame nunca empurra a
+ * página), mesmo dentro de células de largura reduzida. */
+.mod-mj-embed__content{
+  min-width:0;
+  max-width:100%;
+}
+
+/* Quadro do conteúdo de terceiros: cantos RETOS (o site incorporado não é
+ * "moldado" em cartão arredondado), largura 100%, altura vinda do inline
+ * (clamped no render) e box-sizing:border-box — a moldura cabe na largura. */
+.mod-mj-embed__frame{
+  display:block;
+  width:100%;
+  max-width:100%;
+  height:auto;
+  margin:0;
+  padding:0;
+  border:0;
+  border-top:1px solid var(--mj-line,#d9dee5);
+  border-bottom:1px solid var(--mj-line,#d9dee5);
+  background:var(--mj-surface,#ffffff);
+  box-sizing:border-box;
+}
+
+.mod-mj-embed__caption{
+  margin:6px 0 0;
+  font-size:13px;
+  color:var(--mj-muted,#5f6b7a);
+}
+
+.mod-mj-embed .mod-mj-embed__open{
+  display:inline-block;
+  box-sizing:border-box;
+  height:20px;
+  min-height:0;
+  max-height:20px;
+  max-width:100%;
+  padding:0 8px;
+  border:1px solid var(--mj-button-border-color,var(--mj-accent,#0b6e4f));
+  border-radius:var(--mj-button-radius,10px);
+  background:var(--mj-button-bg,var(--mj-accent,#0b6e4f));
+  color:var(--mj-button-color,var(--mj-surface,#ffffff));
+  font-family:var(--mj-font,inherit);
+  font-size:clamp(10px,var(--mj-button-font-size,13px),16px);
+  font-weight:var(--mj-button-font-weight,400);
+  text-transform:var(--mj-button-text-transform,none);
+  line-height:18px;
+  text-decoration:none;
+  vertical-align:middle;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+
+.mod-mj-embed .mod-mj-embed__open:where(:hover,:focus-visible){
+  background:var(--mj-button-hover-bg,var(--mj-accent-dark,#084f39));
+  color:var(--mj-button-hover-color,var(--mj-surface,#ffffff));
+}
+
+.mod-mj-embed .mod-mj-embed__open:where(:focus-visible){
+  outline:2px solid var(--mj-accent,#0b6e4f);
+  outline-offset:2px;
+}
