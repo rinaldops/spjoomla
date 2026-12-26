@@ -269,15 +269,13 @@ async function readInstalledExtensions({ writable = false } = {}) {
   });
   const work = (async () => {
     try {
-      let configureActiveUsage = async () => null;
-      const [rootsModule, serviceModule, restModule, filesModule, mediaModule, helperModule, compositionModule] = await Promise.all([
+      const [rootsModule, serviceModule, restModule, filesModule, mediaModule, helperModule] = await Promise.all([
         import('../libraries/spjoomla/infrastructure/sharepoint-extension-roots.js'),
         import('../libraries/spjoomla/application/extension-roots-service.js'),
         import('../libraries/vendor/spmiddle/sharepoint-rest-browser/src/index.js'),
         import('../libraries/vendor/spmiddle/sharepoint-files/src/files.js'),
         import('../libraries/spjoomla/infrastructure/sharepoint-media-folder.js'),
-        import('../libraries/spjoomla/application/installed-extension-configuration.js'),
-        import('../libraries/spjoomla/composition/createSPJoomlaSharePointApp.js')
+        import('../libraries/spjoomla/application/installed-extension-configuration.js')
       ]);
       const { createSharePointRestClient } = restModule;
       const transport = createSharePointRestClient({ webUrl: CONFIG.webUrl || '/' });
@@ -289,19 +287,10 @@ async function readInstalledExtensions({ writable = false } = {}) {
           return { listFolders: client.listFoldersAll, downloadFile: client.downloadFile };
         }
       });
-      let activeUsage = null;
-      configureActiveUsage = async ({ admin, joomlaFileClientFactory }) => {
-        if (!writable || extensionRootsService !== service) return;
-        activeUsage = Object.freeze({
-          prepare: (plan, options) => compositionModule.reconcileRootActiveUsage({ admin, fileClientFactory: joomlaFileClientFactory, webUrl: CONFIG.webUrl }, plan, options),
-          commitRepoint: (plan, options) => compositionModule.commitRootActiveUsage({ admin }, plan, options)
-        });
-      };
-      service = compositionModule.createConfiguredRootsService({ port, activeUsage: () => activeUsage, webUrl: CONFIG.webUrl, libraryPath: CONFIG.libraryPath,
-        mutationTransportFactory: guard => createSharePointRestClient({ webUrl: CONFIG.webUrl || '/', fetchImpl: (url, init) => { guard(); return fetch(url, init); } }) });
+      service = serviceModule.createExtensionRootsService({ port });
       if (controller.signal.aborted) return { service, configuration: fallback, source: 'fallback' };
       const result = await helperModule.loadInstalledExtensionConfiguration({ service, webUrl: CONFIG.webUrl, fallback, signal: controller.signal });
-      return { ...result, configureActiveUsage };
+      return { ...result };
     } catch {
       if (!controller.signal.aborted) { try { console.warn(prefix, 'read-error'); } catch { /* Diagnostics cannot interrupt startup. */ } }
       return { service: controller.signal.aborted ? service ?? null : null, configuration: fallback, source: 'fallback' };
@@ -488,6 +477,7 @@ async function mountAdmin(root, extensions) {
     assertAtomicExtensionKey,
     mediaFileClientFactory: ({webUrl}) => withSharePointMediaFolder({fileClient:fileClient({webUrl}),transport:createSharePointRestClient({webUrl:webUrl || '/'}),libraryPath:CONFIG.libraryPath}),
     lists: CONFIG.lists,
+    ...(CONFIG.listPrefix !== undefined ? { listPrefix: CONFIG.listPrefix } : {}),
     ...(moduleLayoutColumn === true ? { moduleLayoutColumn: true } : {}),
     ...(extensionTypeColumn === true ? { extensionTypeColumn: true } : {}),
     ...(extensionStorageColumn === true ? { extensionStorageColumn: true } : {}),
@@ -499,7 +489,6 @@ async function mountAdmin(root, extensions) {
     componentOwnershipStore,
     config: CONFIG.initialSite
   });
-  await installed?.configureActiveUsage?.({ admin: app.admin, joomlaFileClientFactory });
   let extensionUninstallService;
   try {
     const [{ createExtensionUninstallService }, { createSharePointExtensionUninstallPort }] = await Promise.all([
@@ -515,6 +504,21 @@ async function mountAdmin(root, extensions) {
         transport, mutationTransportFactory, webUrl, libraryPath: CONFIG.libraryPath, key })
     });
   } catch { /* Unknown roots or missing adapters disable destructive actions, not the panel. */ }
+  let coreUninstallService;
+  try {
+    const [{ createCoreUninstallService }, { createSharePointCoreUninstallPort }, { createInstallationJournal }] = await Promise.all([
+      import('../libraries/spjoomla/application/core-uninstall-service.js'),
+      import('../libraries/spjoomla/infrastructure/sharepoint-core-uninstall.js'),
+      import('../libraries/spjoomla/infrastructure/installation-journal.js')
+    ]);
+    const uninstallTransport = createSharePointRestClient({ webUrl });
+    const installJournalStore = createInstallationJournal({ storage: globalThis.localStorage, key: `spjoomla:installation:${webUrl}` });
+    coreUninstallService = createCoreUninstallService({
+      port: createSharePointCoreUninstallPort({ transport: uninstallTransport, webUrl, libraryPath: CONFIG.libraryPath, mutationTransportFactory: guard => createSharePointRestClient({ webUrl, fetchImpl: (url, init) => { guard(); return fetch(url, init); } }) }),
+      journalStore: installJournalStore,
+      locks: globalThis.navigator?.locks?.request ? { withLock: operation => navigator.locks.request(`spjoomla:installation:${webUrl}`, { mode: 'exclusive' }, operation) } : undefined
+    });
+  } catch { /* Missing adapters disable destructive actions, not the panel. */ }
   let extensionImportService;
   // The first persisted overlay must not hide roots configured by a legacy
   // bootstrap. Those installations can keep using the existing roots flow.
@@ -543,6 +547,12 @@ async function mountAdmin(root, extensions) {
     extensionRootsService,
     extensionImportService,
     extensionUninstallService,
+    coreUninstallService,
+    onCoreUninstalled: async () => {
+      // Same navigation the install transition uses: return THIS root to the installer, no page reload.
+      CONFIG = PRECONFIGURED ?? {};
+      await mountGenericInstallation(root);
+    },
     extensionMigrationJournalFactory: app.extensionMigrationJournalFactory,
     componentStorageService: app.componentStorage,
     repositories: app.repositories,
@@ -594,11 +604,21 @@ async function mountGenericInstallation(root, layoutControllerRef) {
     let journalStore;
     try { journalStore=createInstallationJournal({storage:globalThis.localStorage,key:`spjoomla:installation:${context.webUrl}`}); }
     catch { /* Absence must fail closed in the service; no journal-free writes. */ }
-    const port=createSharePointInstallationPort({...context,transport,mutationTransportFactory:guard=>createSharePointRestClient({webUrl:context.webUrl,fetchImpl:(url,init)=>{guard();return fetch(url,init);}})});
-     const locks=globalThis.navigator?.locks?.request ? {withLock:operation=>navigator.locks.request(`spjoomla:installation:${context.webUrl}`,{mode:'exclusive'},operation)} : undefined;
-     const service=createInstallationService({port,journalStore,preflight,locks});
+    const portFor=listPrefix=>createSharePointInstallationPort({...context,listPrefix,transport,mutationTransportFactory:guard=>createSharePointRestClient({webUrl:context.webUrl,fetchImpl:(url,init)=>{guard();return fetch(url,init);}})});
+    const locks=globalThis.navigator?.locks?.request ? {withLock:operation=>navigator.locks.request(`spjoomla:installation:${context.webUrl}`,{mode:'exclusive'},operation)} : undefined;
+    const service=createInstallationService({portFactory:portFor,journalStore,preflight,locks});
+    let uninstaller;
+    if (journalStore) {
+      try {
+        const [{ createCoreUninstallService }, { createSharePointCoreUninstallPort }] = await Promise.all([
+          import('../libraries/spjoomla/application/core-uninstall-service.js'),
+          import('../libraries/spjoomla/infrastructure/sharepoint-core-uninstall.js')
+        ]);
+        uninstaller = createCoreUninstallService({ port: createSharePointCoreUninstallPort({ transport, webUrl: context.webUrl, libraryPath: context.libraryPath, mutationTransportFactory: guard => createSharePointRestClient({ webUrl: context.webUrl, fetchImpl: (url, init) => { guard(); return fetch(url, init); } }) }), journalStore, locks });
+      } catch { /* Without a verified uninstall adapter the installer simply omits "Concluir a desinstalação". */ }
+    }
     const style=document.createElement('link');style.rel='stylesheet';style.href=new URL('../media/installation/installation.css',import.meta.url).href;document.head.append(style);
-    await mountInstallationPage({root,service,publicView:root.matches(SITE_ROOT),onInstalled:async configuration=>{
+    await mountInstallationPage({root,service,uninstaller,publicView:root.matches(SITE_ROOT),onInstalled:async configuration=>{
       try {
       CONFIG=configuration;
       const [{createSharePointExtensionRootsPort},{createSPJoomlaAdminApp}]=await Promise.all([
@@ -617,15 +637,12 @@ async function mountGenericInstallation(root, layoutControllerRef) {
         }
       });
       const rootsMutationTransportFactory=guard=>createSharePointRestClient({webUrl:context.webUrl,fetchImpl:(url,init)=>{guard();return fetch(url,init);}});
-      const rootReplacementJournal=journalStore ? await (async()=>{
-        const {createSharePointRootReplacementJournal}=await import('../libraries/spjoomla/infrastructure/installation-journal.js');
-        return createSharePointRootReplacementJournal({transport,webUrl:context.webUrl,libraryPath:context.libraryPath,mutationTransportFactory:rootsMutationTransportFactory});
-      })() : null;
       extensionRootsService=createSPJoomlaAdminApp({webUrl:context.webUrl,
         transportFactory:({webUrl})=>createSharePointRestClient({webUrl:webUrl || '/'}),
         repositoryMutationTransportFactory:guard=>createSharePointRestClient({webUrl:context.webUrl,fetchImpl:(url,init)=>{guard();return fetch(url,init);}}),
-        lists:CONFIG.lists, extensionRootsPort:rootsPort,
-        rootReplacementJournal,
+        lists: CONFIG.lists,
+    ...(configuration.listPrefix !== undefined ? { listPrefix: configuration.listPrefix } : {}),
+    extensionRootsPort:rootsPort,
         joomlaFileClientFactory:({webUrl,root})=>{
           const client=createSharePointFileClient({transport:toSharePointFileTransport(createSharePointRestClient({webUrl:webUrl || '/'})),libraryPath:root.baseUrl});
           return {listFolders:client.listFoldersAll,downloadFile:client.downloadFile};

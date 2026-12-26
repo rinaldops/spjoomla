@@ -6,7 +6,7 @@ Não é distribuição oficial nem equivalência integral ao Joomla/PHP. O objet
 uma distribuição independente, não uma aplicação corporativa; temas corporativos
 são extensões opcionais, nunca requisitos do núcleo.
 
-A versão da fonte em `package.json` é **0.2.3**; a 0.2.0 foi a primeira do produto sob o
+A versão da fonte em `package.json` é **0.2.4**; a 0.2.0 foi a primeira do produto sob o
 nome SPJOOMLA. O produto não tem vínculo com o desenvolvimento anterior.
 
 As listas do SharePoint criadas na instalação mantêm o prefixo escolhido no
