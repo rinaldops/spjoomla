@@ -14,7 +14,7 @@
  * corporativos) e apenas reorganiza a saida dentro da hierarquia definitiva
  * SiteAssets/spjoomla/releases/<versao>/, adicionando um .txt na raiz do
  * zip com os dois snippets prontos (publico/administrativo) ja preenchidos
- * com essa mesma versao -- o unico texto que o usuario realmente precisa
+ * com o bootstrap estavel -- o unico texto que o usuario realmente precisa
  * copiar e colar no Modern Script Editor.
  */
 import { createHash } from 'node:crypto';
@@ -56,6 +56,15 @@ ${folders}
    Se o instalador indicar bloqueio, progresso parcial ou outra instalacao,
    consulte o guia de recuperacao antes de alterar configuracoes ou listas.
 
+O ZIP inclui spjoomla/bootstrap.js (entrada estavel) e spjoomla/.version
+(texto ${version}). O bootstrap le .version sem cache e carrega primeiro
+spjoomla/releases/${version}/host/spmiddle-layout/layout.css e depois
+spjoomla/releases/${version}/host/loader.js. Os snippets nao fixam a release.
+Para atualizar, envie e confira a nova release completa antes de alterar
+.version; preserve bootstrap.js e a configuracao operacional existentes.
+Para rollback, restaure em .version a versao anterior ainda disponivel e
+recarregue as paginas. Falhas de leitura/versao/assets exibem erro, sem fallback.
+
 ${spmiddleVersion ? `O SPJoomla importa o SPMIDDLE da pasta compartilhada
 SiteAssets/spmiddle/releases/${spmiddleVersion}; as outras aplicacoes do site podem usar a mesma pasta.` : `O SPJoomla inclui as dependencias do SPMIDDLE que usa. Uma distribuicao
 independente do SPMIDDLE pode ser reutilizada pelas aplicacoes que a consomem.`}
@@ -77,12 +86,10 @@ O QUE NAO FAZER
 }
 
 export function instructionsTxt({ version }) {
-  const base = `../SiteAssets/spjoomla/releases/${version}`;
-  const snippet = (instance, marker, layout) => `<link rel="stylesheet" data-spjoomla-mse-layout href="${base}/host/spmiddle-layout/layout.css">
-<div data-spmiddle-host data-spmiddle-instance="${instance}" data-spmiddle-layout="${layout}">
+  const snippet = (instance, marker, layout) => `<div data-spmiddle-host data-spmiddle-instance="${instance}" data-spmiddle-layout="${layout}">
   <div ${marker}></div>
 </div>
-<script src="${base}/host/loader.js"></script>`;
+<script src="../SiteAssets/spjoomla/bootstrap.js"></script>`;
   const block = (title, text) => `--------------------------------------------------------------------\n${title}\n--------------------------------------------------------------------\n${text}`;
   return `CODIGO PARA COLAR NAS PAGINAS DO SHAREPOINT -- SPJOOMLA ${version}
 ====================================================================
@@ -90,6 +97,11 @@ export function instructionsTxt({ version }) {
 Para paginas criadas diretamente na biblioteca SitePages, cole sem editar.
 Os caminhos relativos apontam para SiteAssets do mesmo web, inclusive no
 site raiz, em /sites, em /teams e em subsites.
+
+O snippet e estavel: bootstrap.js le SiteAssets/spjoomla/.version (texto
+SemVer, sem caminhos), sem cache, e carrega CSS antes do loader dessa release.
+Este pacote aponta inicialmente para ${version}. Nao acrescente link CSS nem
+script de loader ao snippet. Falhas sao exibidas como alerta, sem fallback.
 
 Se as paginas estiverem em subpastas, substitua todas as ocorrencias de
 "../SiteAssets" pelo caminho server-relative da biblioteca SiteAssets do
@@ -195,6 +207,8 @@ async function stageInstallationZip({ version, output, spmiddleDist } = {}) {
       entries.push({ name: `spjoomla/releases/${version}/${file.path}`, data });
     }
     if (spmiddle) entries.push(...spmiddle.entries);
+    entries.push({ name: 'spjoomla/bootstrap.js', data: await readFile(join(PROJECT, 'host-adapters/modern-script-editor/bootstrap.js')) });
+    entries.push({ name: 'spjoomla/.version', data: Buffer.from(`${version}\n`, 'utf8') });
     entries.push({ name: 'LEIA-ME.txt', data: Buffer.from(readme(version, { spmiddleVersion: spmiddle?.version }), 'utf8') });
     entries.push({ name: 'CODIGO-PARA-COLAR-NAS-PAGINAS.txt', data: Buffer.from(instructionsTxt({ version }), 'utf8') });
     entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);

@@ -1729,7 +1729,12 @@ export function createAdminService(repositories, { pluginManager, initialSiteCon
       // por defaults, mesmo quando o patch já contém settings válidos.
       parseJsonObject(record.settingsJson, { strict: true, field: 'settingsJson' });
       normalizeAssignmentTokens(record.assignmentJson);
-      const snapshot = await requireModuleConfiguration({ ...record, ...input });
+      const configurationInput = { ...record, ...input };
+      // O readback de uma coluna opcional vazia pode ser null. Layout é
+      // escolha independente, validada no patch acima; quando omitido,
+      // preserve a coluna sem tratar o valor persistido como nova escrita.
+      if (patch.moduleLayout === undefined) delete configurationInput.moduleLayout;
+      const snapshot = await requireModuleConfiguration(configurationInput);
       // F1a §4.4b: o salvamento grava a canônica — instância com chave antiga
       // é convertida agora (posse de extensão legada mantida pelo snapshot).
       if (snapshot.extensionKey !== record.extensionKey && (!patch.extensionKey || patch.extensionKey === input.extensionKey || patch.extensionKey === record.extensionKey)) patch.extensionKey = snapshot.extensionKey;

@@ -162,8 +162,8 @@ export function createExtensionImportService({ libraryPath, roots, storage, admi
       const existingRoot = snapshot.configuration.joomlaDiscoveryRoots.find(item => item.id === root.id);
       // Classify every item before the first write: a conflict must leave no trace.
       const plan = await classify(local.items, inventoryHash);
-      if (plan.every(entry => entry.existing)) return importResult(plan.map(entry => ({ ...itemSummary(entry.item, entry.row), existing: true, row: entry.row })));
-      if (existingRoot && (!existingRoot.discover || existingRoot.baseUrl.replace(/\/$/, '') !== root.baseUrl || existingRoot.inventoryHash !== inventoryHash)) {
+      const allExisting = plan.every(entry => entry.existing);
+      if (!allExisting && existingRoot && (!existingRoot.discover || existingRoot.baseUrl.replace(/\/$/, '') !== root.baseUrl || existingRoot.inventoryHash !== inventoryHash)) {
         fail('A raiz existente está divergente ou desativada na descoberta.');
       }
       if (plan.some(entry => !entry.existing && entry.item.descriptor.type !== 'Template') && await assertAtomicKey() !== true) {
@@ -182,6 +182,8 @@ export function createExtensionImportService({ libraryPath, roots, storage, admi
           fail('O pacote publicado diverge do conteúdo do ZIP.');
         }
       }
+      // Re-import repairs and verifies package bytes without changing registered state.
+      if (allExisting) return importResult(plan.map(entry => ({ ...itemSummary(entry.item, entry.row), existing: true, row: entry.row })));
       const input = { joomlaDiscoveryRoots: [root], moduleStyles: {}, moduleStyleRevisions: {} };
       for (const { descriptor } of local.items) {
         if (descriptor.type !== 'Module') continue;

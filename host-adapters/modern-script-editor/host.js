@@ -425,7 +425,8 @@ async function mountAdmin(root, extensions) {
   try {
     const probe = await probeModuleLayoutColumn({
       transport: createSharePointRestClient({ webUrl: CONFIG.webUrl || '/' }),
-      webUrl: CONFIG.webUrl || '/'
+      webUrl: CONFIG.webUrl || '/',
+      ...(CONFIG.listPrefix !== undefined ? { listPrefix: CONFIG.listPrefix } : {})
     });
     if (probe.reason === 'compatible') moduleLayoutColumn = true;
   } catch {
@@ -439,7 +440,8 @@ async function mountAdmin(root, extensions) {
   try {
     const probe = await probeExtensionTypeColumn({
       transport: createSharePointRestClient({ webUrl: CONFIG.webUrl || '/' }),
-      webUrl: CONFIG.webUrl || '/'
+      webUrl: CONFIG.webUrl || '/',
+      ...(CONFIG.listPrefix !== undefined ? { listPrefix: CONFIG.listPrefix } : {})
     });
     if (probe.reason === 'compatible') extensionTypeColumn = true;
   } catch {
@@ -452,7 +454,8 @@ async function mountAdmin(root, extensions) {
   try {
     const probe = await probeExtensionStorageColumn({
       transport: createSharePointRestClient({ webUrl: CONFIG.webUrl || '/' }),
-      webUrl: CONFIG.webUrl || '/'
+      webUrl: CONFIG.webUrl || '/',
+      ...(CONFIG.listPrefix !== undefined ? { listPrefix: CONFIG.listPrefix } : {})
     });
     if (probe.reason === 'compatible') extensionStorageColumn = true;
   } catch {
